@@ -28,6 +28,7 @@ SYSTEM = LAN + LOGIN
 # YAML 的 +. 同时匹配根域和子域，INI 配置把两者分开列出。
 INI_LAN = [host.removeprefix("+.") for host in LAN] + ["*" + host[1:] for host in LAN if host.startswith("+.")]
 INI_SYSTEM = INI_LAN + LOGIN
+LOON_ENET_SUB = "www.5bx6h.net"
 CHECK_URL = "https://www.gstatic.com/generate_204"
 HEALTH = {"url": CHECK_URL, "interval": 1800, "timeout": 3000, "lazy": True}
 
@@ -272,6 +273,11 @@ def check_loon_groups(file, sections):
 
     auto = "♻️ 自动测速"
     final = "🕹️ 终极清单"
+    check(
+        file,
+        "DNS 策略组置顶、默认自动测速并支持手选",
+        list(groups)[:1] == ["⚡ DNS"] and choices["⚡ DNS"] == ["select", auto, "全部节点"],
+    )
     check(file, "末尾策略组顺序", list(groups)[-2:] == [auto, final])
     params = [item for item in csv(groups, auto) if item.startswith(("url=", "interval=", "tolerance="))]
     check(
@@ -314,8 +320,6 @@ def check_loon_groups(file, sections):
 
 def check_loon_rules(file, sections):
     rules = sections["Rule"]
-    guards = ["PROTOCOL,STUN,REJECT", "AND,((PROTOCOL,TCP),(DEST-PORT,53)),REJECT", "DEST-PORT,853,REJECT"]
-    check(file, "STUN 和 DNS 拦截优先级", sorted(rules[: len(guards)]) == sorted(guards))
     ip_rules = [line for line in rules if re.match(r"(IP-CIDR6?|IP-ASN|GEOIP),", line, re.IGNORECASE)]
     check(file, "本地 IP 规则按已有地址匹配", all(line.endswith(",no-resolve") for line in ip_rules))
     login_rules = {
@@ -375,70 +379,58 @@ def check_loon_plugins(file, lines):
 def check_loon_dns(file, sections, general):
     check(
         file,
-        "仅用 Cloudflare 作为默认 DoH",
-        general.get("doh-server") == ["https://cloudflare-dns.com/dns-query"]
-        and not {"dns-server", "doq-server", "doh3-server"}.intersection(general),
+        "默认并发查询 DoH、DoQ 和 DoH3",
+        general.get("doh-server") == ["https://dns.google/dns-query"]
+        and general.get("doq-server") == ["quic://unfiltered.adguard-dns.com:853"]
+        and general.get("doh3-server") == ["h3://cloudflare-dns.com/dns-query"]
+        and "dns-server" not in general,
     )
     check(file, "UDP DNS 接管", general.get("hijack-dns") == ["*:53"])
     check(file, "真实 IP 例外", sorted(csv(general, "real-ip")) == sorted(INI_SYSTEM))
 
-    hosts = entries(sections["Host"])
-    check(
-        file,
-        "DoH 初始地址",
-        hosts.pop("dns.alidns.com", None) == ['"223.5.5.5,223.6.6.6"']
-        and hosts.pop("cloudflare-dns.com", None) == ['"1.1.1.1,1.0.0.1",use-in-proxy=true'],
-    )
-    check(file, "局域网使用系统解析", all(hosts.pop(key, None) == ["server:system"] for key in INI_LAN))
+    expected = {
+        "dns.google": ['"8.8.8.8,8.8.4.4",use-in-proxy=true'],
+        "unfiltered.adguard-dns.com": ['"94.140.14.140,94.140.14.141",use-in-proxy=true'],
+        "cloudflare-dns.com": ['"1.1.1.1,1.0.0.1",use-in-proxy=true'],
+        **{key: ["server:system"] for key in INI_LAN},
+    }
+    check(file, "仅固定加密 DNS 初始地址和局域网解析", entries(sections["Host"]) == expected)
 
-    # 只允许明确的国内根域、子域及中国顶级域名通配符，拒绝 *、*.com 等全局覆写。
-    china = {"*.cn", "*.xn--fiqs8s", "*.xn--fiqz9s"}
-    check(file, "国内域名只使用阿里 DoH", china.issubset(hosts))
-    for key, values in hosts.items():
-        domain = key.removeprefix("*.")
-        valid = key in china or (re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", domain) and domain in hosts)
-        check(file, "国内域名只使用阿里 DoH", valid and values == [f"server:{DOH[0]}"])
-
-    suffixes = tuple(key[1:] for key in hosts if key.startswith("*."))
-
-    def uses_ali(name):
-        return name in hosts or name.endswith(suffixes)
-
-    domestic = [
-        "www.12306.cn",
-        "baidu.com",
-        "www.baidu.com",
-        "wx.qq.com",
-        "taobao.com",
-        "api.bilibili.com",
-        "sdkapp.uve.weibo.com",
+    # 仅允许指定的 DoQ 端点使用 UDP 853，例外必须先于通用拒绝规则。
+    rules = sections["Rule"]
+    doq = "AND,((DEST-PORT,853),(OR,((PROTOCOL,UDP),(PROTOCOL,QUIC))),"
+    guards = [
+        "PROTOCOL,STUN,REJECT",
+        "AND,((PROTOCOL,TCP),(DEST-PORT,53)),REJECT",
+        doq + "(DOMAIN,unfiltered.adguard-dns.com)),⚡ DNS",
+        doq + "(IP-CIDR,94.140.14.140/31,no-resolve)),⚡ DNS",
+        "DEST-PORT,853,REJECT",
     ]
-    domestic.extend(host.replace("*.", "login.") for host in LOGIN)
-    check(file, "国内服务与登录 DNS", all(map(uses_ali, domestic)))
-    foreign = [
-        "cloudflare-dns.com",
-        "dns.alidns.com",
-        "chatgpt.com",
-        "api.openai.com",
-        "github.com",
-        "www.google.com",
-        "x.com",
-        "tiktok.com",
-        "www.bilibili.tv",
-        "notbaidu.com",
-        "baidu.com.example",
-    ]
-    check(file, "境外服务及 DoH 端点不走国内映射", not any(map(uses_ali, foreign)))
-
+    check(file, "STUN、DNS 拦截和 DoQ 例外顺序", rules[: len(guards)] == guards)
     routes = [
-        "DOMAIN,cloudflare-dns.com,全局代理",
-        "DOMAIN,dns.alidns.com,DIRECT",
-        "IP-CIDR,1.1.1.1/32,全局代理,no-resolve",
-        "IP-CIDR,1.0.0.1/32,全局代理,no-resolve",
-        "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
-        "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+        "DOMAIN,dns.google,⚡ DNS",
+        "DOMAIN,cloudflare-dns.com,⚡ DNS",
+        "IP-CIDR,8.8.8.8/32,⚡ DNS,no-resolve",
+        "IP-CIDR,8.8.4.4/32,⚡ DNS,no-resolve",
+        "IP-CIDR,1.1.1.1/32,⚡ DNS,no-resolve",
+        "IP-CIDR,1.0.0.1/32,⚡ DNS,no-resolve",
     ]
-    check(file, "DoH 出口与顺序", sorted(sections["Rule"][3 : 3 + len(routes)]) == sorted(routes))
+    end = len(guards) + len(routes)
+    check(file, "加密 DNS 出口和优先级", sorted(rules[len(guards) : end]) == sorted(routes))
+
+    # 订阅主机使用默认 DNS，仅允许一条精确直连规则。
+    download = f"DOMAIN,{LOON_ENET_SUB},DIRECT"
+    check(file, "ENET 订阅直连优先级", rules[end : end + 1] == [download])
+    matches = []
+    for line in rules:
+        kind, _, rest = line.partition(",")
+        kind = kind.strip().upper()
+        target = rest.partition(",")[0].strip().lower()
+        if (kind == "DOMAIN" and target == LOON_ENET_SUB) or (
+            kind == "DOMAIN-SUFFIX" and (target == LOON_ENET_SUB or LOON_ENET_SUB.endswith("." + target))
+        ):
+            matches.append(line)
+    check(file, "ENET 只直连订阅主机", matches == [download])
 
 
 def check_loon(file, text):

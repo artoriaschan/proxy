@@ -21,11 +21,59 @@ class ConfigTests(unittest.TestCase):
         checks.check_loon(name, text)
         for old, new in [
             ("\n[Host]\n", f"\n[Host]\n*.com = server:{checks.DOH[0]}\n"),
-            ("DOMAIN,cloudflare-dns.com,全局代理", "DOMAIN,cloudflare-dns.com,DIRECT"),
+            ("DOMAIN,cloudflare-dns.com,⚡ DNS", "DOMAIN,cloudflare-dns.com,DIRECT"),
             ("PROTOCOL,STUN,REJECT", "PROTOCOL,STUN,DIRECT"),
             ("\n[Remote Proxy]\n", "\n[Remote Proxy]\nprivate = https://example.invalid/token\n"),
         ]:
             with self.subTest(rule=old), self.assertRaises(SystemExit):
+                checks.check_loon(name, text.replace(old, new, 1))
+
+    def test_loon_parallel_dns(self):
+        name = "loon/loon.conf"
+        text = (checks.ROOT / name).read_text(encoding="utf-8")
+        sections = checks.parse_sections(text)
+        groups = sections["Proxy Group"]
+        dns = groups[0]
+        groups[0], groups[1] = groups[1], groups[0]
+        with self.assertRaises(SystemExit):
+            checks.check_loon_groups(name, sections)
+        doq_domain, doq_ip, reject = sections["Rule"][2:5]
+        changes = [
+            (dns, dns.replace("♻️ 自动测速,全部节点", "全部节点,♻️ 自动测速")),
+            (dns, dns.replace(",全部节点", "")),
+            ("dns.google = ", "missing.example = "),
+            ("IP-CIDR,8.8.4.4/32,⚡ DNS", "IP-CIDR,8.8.4.4/32,DIRECT"),
+            ("unfiltered.adguard-dns.com:853", "unfiltered.adguard-dns.com:784"),
+            (doq_domain, reject),
+            (doq_ip, doq_ip.replace("/31", "/24")),
+            (reject, ""),
+            ("\n[Host]\n", f"\n[Host]\n*.cn = server:{checks.DOH[0]}\n"),
+            ("[General]", "[General]\ndns-server = system"),
+        ]
+        for key in ("doh-server", "doq-server", "doh3-server"):
+            line = next(line for line in sections["General"] if line.startswith(key + " ="))
+            changes.extend([(line, ""), (line, f"{line}\n{line}")])
+        for old, new in changes:
+            with self.subTest(rule=old), self.assertRaises(SystemExit):
+                checks.check_loon(name, text.replace(old, new, 1))
+
+    def test_loon_enet_direct_download_with_default_dns(self):
+        name = "loon/loon.conf"
+        text = (checks.ROOT / name).read_text(encoding="utf-8")
+        sub = checks.LOON_ENET_SUB
+        rule = f"DOMAIN,{sub},DIRECT"
+        changes = [
+            ("\n[Host]\n", f"\n[Host]\n{sub} = server:{checks.DOH[0]}\n"),
+            ("\n[Host]\n", f"\n[Host]\n{sub} = server:system\n"),
+            (rule, ""),
+            (rule, f"{rule}\n{rule}"),
+            (rule, f"DOMAIN-SUFFIX,{sub},DIRECT"),
+            (rule, f"DOMAIN,{sub},⚡ DNS"),
+            ("\n[Host]\n", f"\n[Host]\nnode.example = server:{checks.DOH[0]}\n"),
+            (rule, f"{rule}\nDOMAIN-SUFFIX,{sub.partition('.')[2]},DIRECT"),
+        ]
+        for index, (old, new) in enumerate(changes):
+            with self.subTest(case=index), self.assertRaises(SystemExit):
                 checks.check_loon(name, text.replace(old, new, 1))
 
     def test_loon_plugin_list(self):

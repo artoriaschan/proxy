@@ -15,7 +15,7 @@ BoxProxy 默认停用节点订阅。要启用，在本机副本中将 `proxy-pro
 - 默认仅使用 IPv4 出站。除 Loon 外，普通域名默认使用 [阿里公共 DNS](https://alidns.com/) 和 [DNSPod](https://docs.dnspod.cn/notices/mian-fei-ban-dot-dohbu-zai-gong-kai-ipjie-ru-de-gong-gao/) 的 DoH 地址 `https://dns.alidns.com/dns-query`、`https://doh.pub/dns-query`。两份 YAML 还用 IP 形式的 DoH 解析这两个服务的主机名，节点域名也走 DoH。
 - 下表中的域名跳过虚拟 IP。Loon 只将局域网名称交给系统 DNS，其他四份配置还将表中的运营商登录、银行域名交给系统 DNS。系统解析是否加密取决于设备和当前网络。DoH 保护客户端到解析服务之间的传输，解析服务本身仍可看到查询。
 - Quantumult X、Loon、Clash 和 BoxProxy 用 `https://www.gstatic.com/generate_204` 检测节点，超时 3000 毫秒。Loon 的「♻️ 自动测速」每 30 分钟测试全部节点，未匹配流量默认使用延迟最低的节点。两份 YAML 在启用订阅后每天更新节点，按需每 30 分钟测速，使用规则模式、warning 日志、并发 TCP、统一延迟和 Fake IP，记住手选节点与地址映射，禁止局域网接入。Shadowrocket 的测速由客户端管理。
-- Loon 保留国内直连，接管 UDP 53 并拦截 STUN。常用国内域名直连阿里 DoH，其余普通域名默认经「全局代理」访问 Cloudflare DoH。导入后需开启 DoH 参与分流、关闭查询回落，并检查节点域名的解析方式。详见 [Loon DNS 分流](loon/README.md#dns-分流)。
+- Loon 保留国内直连，接管 UDP 53 并拦截 STUN。普通域名并发使用 Google DoH、AdGuard DoQ 和 Cloudflare DoH3，按「⚡ DNS」选出口。ENET 节点和订阅主机均沿用默认 DNS，订阅下载连接按精确域名直连。导入后需开启 DoH 参与分流、关闭查询回落，并检查节点域名的解析方式。详见 [Loon DNS 分流](loon/README.md#dns-分流)。
 
 | 真实 IP 例外 | 匹配范围 |
 | --- | --- |
