@@ -1,14 +1,14 @@
 # Loon 自用配置
 
-[loon.conf](loon.conf) 沿用 [Quantumult X](../quantumultx/quantumult.conf) 的 30 个策略组，另外显式定义了 `PROXY`。国内服务按规则直连，未匹配流量默认走代理。直连服务仍能看到运营商分配的公网地址。基础防护无需插件或解密证书。
+[loon.conf](loon.conf) 参考 [Quantumult X](../quantumultx/quantumult.conf) 的分流方式，共有 28 个策略组，其中 10 个按地区筛选节点。国内服务按规则直连，未匹配流量默认走代理。直连服务仍能看到运营商分配的公网地址。基础防护无需插件或解密证书。
 
 ## 首次使用
 
 1. 将 [loon.conf](loon.conf) 保存到 iPhone 的「文件」，在 Loon 中导入并选用。UDP DNS 接管需要 Loon 3.2.5 (789) 或更高版本。
 2. 在「配置」里添加本地节点或[节点订阅](https://nsloon.app/docs/Node/subscription/)。优先选服务商提供的 Loon 格式或通用节点 URI。请勿提交带私人订阅、节点或证书的副本。
 3. **在 Loon 的「DNS 服务器」页关闭[查询回落](https://nsloon.app/docs/DNS/)**。否则加密 DNS 失败时，Loon 默认可改用普通 DNS。关闭后，如果 DoH 不可用，解析可能失败。
-4. 等节点和远程规则下载完成，选择「规则」模式，推荐搭配 [TUN Only](https://nsloon.app/docs/Scheme/)。在 `PROXY` 里选常用节点，再到「🕹️ 终极清单」确认未匹配流量的出口。想让两者同步，可把「🕹️ 终极清单」改选「🚀 全球加速」。
-5. 查看「🇺🇸 北美」「🇭🇰 香港」「🇯🇵 日本」有没有节点。地区筛选使用[节点名称](https://nsloon.app/docs/Node/nodefilter/)，支持中文、英文、旗帜及常见地区代码。若分组为空，核对订阅和 `[Remote Filter]`，或在服务组中改选可用出口。
+4. 等节点和远程规则下载完成，选择「规则」模式，推荐搭配 [TUN Only](https://nsloon.app/docs/Scheme/)。在「🇸🇬 新加坡」里选一个可用节点，确认「全局代理」和「🤖 AI」都选中了该地区组。如果保留了之前的选择，手动切换一次即可。
+5. 在「🕹️ 终极清单」中选择未匹配流量的出口。默认使用「♻️ 自动测速」，也可切换到「全局代理」。地区筛选使用[节点名称](https://nsloon.app/docs/Node/nodefilter/)，支持中文、英文、旗帜及常见地区代码。若新加坡组为空，核对订阅和 `[Remote Filter]`，或分别为「全局代理」和「🤖 AI」改选可用出口。
 
 如果只有 Clash YAML 且导入后没有节点，可以尝试 [Sub-Store 资源解析器](https://github.com/sub-store-org/Sub-Store/wiki/Loon-资源解析器说明)。第三方脚本可以读取订阅内容，模板默认关闭它。确认信任后，在本机副本中取消 `[General]` 下 `resource-parser` 的注释，再在对应订阅上启用解析器（`parser-enabled=true`）并更新。
 
@@ -26,11 +26,16 @@
 
 | 入口 | 初始选择 |
 | --- | --- |
-| 🚀 全球加速 | `PROXY` 手选，可切换到 12 个地区组 |
-| 🕹️ 终极清单 | 「♻️ 自动选择」。沿用原配置的手选行为，和 `PROXY` 分开记忆。需要定时测速时，用配置中的 `url-test` 示例替换同名组 |
-| 🤖 AI | 北美，可手选其他地区或 `PROXY`。北美组也包含加拿大和墨西哥 |
-| Apple、GitHub、Google、TikTok、Twitch 等 | 跟随全球加速。GitHub 关键词和 Twitch 域名各自交给同名组，可单独切换 |
+| 全局代理 | 🇸🇬 新加坡。可在 10 个地区组之间切换，选「♻️ 自动测速」或从全部节点中手选 |
+| 🤖 AI | 🇸🇬 新加坡。可独立切换到北美、日本、韩国、台湾，或跟随「全局代理」 |
+| Apple、GitHub、Google、TikTok、Twitch、X 等 | 默认跟随「全局代理」，各组均可单独切换 |
 | 哔哩哔哩、港台番剧、DMM | 分别为直连、香港、日本。港台番剧包括巴哈姆特和哔哩哔哩国际版 |
+| ♻️ 自动测速 | 通过 [url-test](https://nsloon.app/docs/Policy/policygroup/) 每 30 分钟测试全部节点，选择延迟最低的节点，切换容差为 0 毫秒 |
+| 🕹️ 终极清单 | 未匹配流量默认走「♻️ 自动测速」，也可手动切换到「全局代理」 |
+
+「全局代理」是规则模式下的策略组名，选它不会改变 App 的运行模式。策略组列表末尾依次为「♻️ 自动测速」和「🕹️ 终极清单」。测速会通过各节点向 `https://www.gstatic.com/generate_204` 发起请求。延迟接近时，自动选中的节点可能频繁变化。
+
+「🌐 其他地区」合并了原南美、澳大利亚和亚洲其他三组，按名称筛选阿根廷、巴西、澳大利亚、新西兰、印度和孟加拉国的节点。其余未匹配地区的节点仍可从「全局代理」的全部节点中选择。
 
 [Loon 匹配规则](https://nsloon.app/docs/Rule/)时，本地规则优先于插件和订阅，域名规则先于 IP 规则。远程清单先拦截追踪和广告，接着匹配应用和公共代理名单，最后匹配微信、[国内域名](https://github.com/Loyalsoldier/surge-rules)和[国内 IPv4](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Loon/ChinaIPs/README.md)。不再用 Unbreak 把部分 Google 及统计服务提前直连，也不再按 ChinaMax 的宽泛关键词判定直连。远程名单会变化，敏感服务应核对实际命中的策略。
 
@@ -40,6 +45,7 @@
 | --- | --- |
 | `ad.12306.cn`、`wx.qq.com`、`www.baidu.com` | DIRECT |
 | `chatgpt.com`、`claude.ai`、`gemini.google.com` | 🤖 AI |
+| `x.com`、`twitter.com` | X |
 | `github.com`、`www.youtube.com`、`www.twitch.tv` | 分别为 GitHub、Google、Twitch |
 | `api.bilibili.com`、`www.bilibili.tv` | 分别为哔哩哔哩、港台番剧 |
 
@@ -80,4 +86,9 @@
 
 ## 离线检查
 
-在仓库根目录运行 `ruby scripts/check_configs.rb` 可离线核对 DNS 例外、STUN 和端口拦截顺序、UDP 回落、IP 规则、兜底组、节点和订阅留空状态、预置插件清单及默认停用状态和 TikTok 插件策略。检查不下载远程资源，也无法读取 App 设置或验证设备出口。
+在仓库根目录运行 `ruby scripts/check_configs.rb`。脚本检查以下内容，不会下载远程资源、读取 App 设置或验证实际出口。
+
+- 「全局代理」和「🤖 AI」的首选项、10 个地区组和「🌐 其他地区」的筛选范围。
+- 策略组选项及排列顺序、全部节点入口、自动测速参数、X 与全局代理分流、终极清单的默认出口。
+- DNS 例外、STUN 和端口拦截顺序、UDP 回落及 IP 规则。
+- 本地节点和订阅是否留空、预置插件是否齐全并默认停用、TikTok 插件的策略。

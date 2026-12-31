@@ -182,6 +182,48 @@ def check_quantumult(file)
   check(file, '系统解析例外', dns['server'].sort == INI_SYSTEM.map { |s| "/#{s}/system" }.sort)
 end
 
+def check_loon_groups(file)
+  groups = section(file, 'Proxy Group')
+  filters = section(file, 'Remote Filter')
+  choices = groups.keys.to_h { |name| [name, csv(groups, name).reject { |item| item.include?('=') }] }
+  check(file, '策略组名称', (groups.keys & ['PROXY', '🚀 全球加速', 'Twitter', '♻️ 自动选择']).empty? &&
+        groups.values.all? { |entries| entries.size == 1 })
+  targets = groups.keys + filters.keys + %w[DIRECT REJECT]
+  valid_choices = choices.values.all? do |items|
+    members = items.drop(1)
+    !members.empty? && members.uniq == members && (members - targets).empty?
+  end
+  check(file, '策略组选项有效且无重复', valid_choices)
+  ['全局代理', '🤖 AI'].each do |name|
+    check(file, "#{name} 首选新加坡", choices.fetch(name, []).first(2) == ['select', '🇸🇬 新加坡'])
+  end
+
+  auto = '♻️ 自动测速'
+  final = '🕹️ 终极清单'
+  check(file, '末尾策略组顺序', groups.keys.last(2) == [auto, final])
+  params = csv(groups, auto).grep(/^(?:url|interval|tolerance)=/)
+  check(file, '自动测速节点与参数', choices[auto] == ['url-test', '全部节点'] &&
+        params.sort == ['interval=1800', 'tolerance=0', "url=#{CHECK_URL}"])
+  check(file, '终极清单默认自动测速', choices[final] == ['select', auto, '全局代理'])
+  check(file, 'X 默认使用全局代理', choices.fetch('X', []).first(2) == ['select', '全局代理'])
+
+  regions = ['🇸🇬 新加坡', '🇭🇰 香港', '🇨🇳 台湾', '🇲🇴 澳门', '🇺🇸 北美',
+             '🇯🇵 日本', '🇰🇷 韩国', '🇪🇺 欧洲', '🇸🇬 东南亚', '🌐 其他地区']
+  check(file, '全局代理地区和节点入口', filters.key?('全部节点') &&
+        choices['全局代理'].drop(1).sort == (regions + [auto, '全部节点']).sort)
+  regions.each do |name|
+    filter = "#{name.partition(' ').last}节点"
+    check(file, "#{name} 节点筛选", choices[name] == ['select', filter] && filters.key?(filter))
+  end
+
+  pattern = filters['其他地区节点'].first[/FilterKey="([^"]+)"/, 1]
+  check(file, '其他地区筛选表达式', pattern)
+  other = Regexp.new(pattern)
+  included = %w[印度 孟加拉国 澳洲 新西兰 阿根廷 巴西 IN BD AU NZ AR BR]
+  excluded = %w[印度尼西亚 印度尼西亞 Singapore Austria Barcelona]
+  check(file, '其他地区筛选范围', included.all? { |s| other.match?(s) } && excluded.none? { |s| other.match?(s) })
+end
+
 def check_loon_rules(file)
   rules = section_lines(file, 'Rule')
   guards = ['PROTOCOL,STUN,REJECT', 'AND,((PROTOCOL,TCP),(DEST-PORT,53)),REJECT', 'DEST-PORT,853,REJECT']
@@ -193,13 +235,14 @@ def check_loon_rules(file)
   end
   check(file, '登录域名直连', (login_rules - rules).empty?)
   check(file, 'Apple 网段归属', rules.include?('IP-CIDR,17.0.0.0/8,Apple,no-resolve'))
-  direct = section_lines(file, 'Remote Rule').select { |line| line.match?(/,\s*policy=DIRECT,/i) }
+  remote = section_lines(file, 'Remote Rule')
+  check(file, 'X 分流', remote.any? { |line| line.end_with?('/Twitter.list,policy=X,tag=X,enabled=true') })
+  check(file, '全局代理分流', rules.include?('DOMAIN-SUFFIX,ddgksf2013.top,全局代理') &&
+        remote.any? { |line| line.include?('/Proxy.list,policy=全局代理,') })
+  direct = remote.select { |line| line.match?(/,\s*policy=DIRECT,/i) }
   check(file, '远程直连清单', direct.map { |line| File.basename(line.partition(',').first) }.sort ==
         %w[ChinaIPs_No_IPv6.list WeChat.list direct.txt] && direct.all? { |line| line.include?('enabled=true') })
-  final = '🕹️ 终极清单'
-  choices = csv(section(file, 'Proxy Group'), final)
-  check(file, '未匹配流量默认代理', rules.grep(/^FINAL,/i) == ["FINAL,#{final}"] &&
-        choices.include?('PROXY') && !choices.include?('DIRECT'))
+  check(file, '未匹配流量走终极清单', rules.grep(/^FINAL,/i) == ['FINAL,🕹️ 终极清单'])
 end
 
 def check_loon_plugins(file)
@@ -228,6 +271,7 @@ def check_loon(file)
   check(file, 'DoH 初始地址', hosts.delete('dns.alidns.com') == ['"223.5.5.5,223.6.6.6"'])
   check(file, '仅局域网使用系统解析', hosts.keys.sort == INI_LAN.sort && hosts.values.all? { |v| v == ['server:system'] })
   check(file, '本地节点和订阅应留空', section(file, 'Proxy').empty? && section(file, 'Remote Proxy').empty?)
+  check_loon_groups(file)
   check_loon_plugins(file)
   check_loon_rules(file)
 end
