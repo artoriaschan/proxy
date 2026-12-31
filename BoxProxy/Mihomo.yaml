@@ -1,6 +1,6 @@
 # Mihomo 合并配置 · Aoife / AgnesKyle
 # 节点订阅默认停用。启用时，在本机副本中取消下方整个 proxy-providers 段的注释，并替换订阅 URL。
-# 公共规则仍由「📦 订阅更新」下载，默认直连。
+# 公共规则仍由「📦 规则订阅」下载，默认直连。
 # 私人分流可在 rule-providers 下的「直连名单」「代理名单」中直接编辑。
 
 # proxy-providers:
@@ -9,7 +9,7 @@
 #     path: ./providers/boxproxy.yaml
 #     url: "https://example.invalid/REPLACE_WITH_SUBSCRIPTION_URL"
 #     interval: 86400
-#     proxy: 📦 订阅更新
+#     proxy: 📦 规则订阅
 #     exclude-filter: '(?i)官网|邀请|到期|流量|更新|验证|剩余|频道|长期|推广|分享|周期|我的'
 #     health-check:
 #       enable: true
@@ -82,6 +82,7 @@ tun:
   auto-detect-interface: true
   endpoint-independent-nat: true
 
+# WebRTC 和 STUN 跳过 Fake IP，交给下方 DNS 策略拒绝。
 # 系统解析例外、国内域名、过滤名单和 GoogleFCM 返回真实地址。
 dns:
   enable: true
@@ -116,13 +117,15 @@ dns:
     - 'id6.me'
     - '*.pingan.com.cn'
     - '*.cmbchina.com'
+    - 'rule-set:STUN_域'
+    - 'rule-set:WebRTC_域'
     - 'rule-set:CN_域'
     - 'rule-set:Fake-IP-Filter'
     - 'rule-set:GoogleFCM_域'
   nameserver-policy:
     '+.local,+.lan,+.home.arpa,localhost': system
     '*.10099.com.cn,*.cmpassport.com,*.jegotrip.com.cn,*.icitymobile.mobi,id6.me,*.pingan.com.cn,*.cmbchina.com': system
-    "RULE-SET:WebRTC_域":
+    "RULE-SET:STUN_域,WebRTC_域":
       - rcode://name_error
     "RULE-SET:No-ads-all_域":
       - rcode://success
@@ -177,7 +180,7 @@ AppGroups: &AppGroups {type: select, proxies: [🚀 总模式, 🇭🇰 香港�
 proxy-groups:
   - {name: 🚀 总模式, type: select, proxies: [👆 手动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 狮城节点, 🇺🇸 美国节点, 🏳️ 其他节点, 🎯 本地直连]}
   - {name: 👆 手动选择, <<: *Select}
-  - {name: 📦 订阅更新, type: select, proxies: [🎯 本地直连, 🚀 总模式]}
+  - {name: 📦 规则订阅, type: select, proxies: [🎯 本地直连, 🚀 总模式]}
   - {name: 🔗 DNS连接, <<: *AppGroups}
 
   # 六个地区分组，每组可选自动测速、故障转移、轮询或单个节点。
@@ -220,6 +223,7 @@ proxy-groups:
   - {name: 🐦 Twitter(X), <<: *AppGroups}
   - {name: 👾 Discord, <<: *AppGroups}
   - {name: 🎨 Pixiv, <<: *AppGroups}
+  - {name: 🗾 日本网站, <<: *AppGroups, default-selected: 🇯🇵 日本节点}
   - {name: 🔊 Spotify, <<: *AppGroups}
   - {name: 🪟 Microsoft, <<: *AppGroups}
   - {name: 🐱 GitHub, <<: *AppGroups}
@@ -235,7 +239,7 @@ rule-anchor:
   HTTP: &HTTP
     type: http
     interval: 86400
-    proxy: 📦 订阅更新
+    proxy: 📦 规则订阅
   Local: &Local {type: inline, behavior: classical}
   Classical: &Classical {<<: *HTTP, behavior: classical, format: yaml}
   Domain: &Domain {<<: *HTTP, behavior: domain, format: mrs}
@@ -250,6 +254,46 @@ rule-providers:
   代理名单:
     <<: *Local
     payload: []
+
+  # 匹配独立的 stun、stuns 或带数字的标签，避免误伤 stunning 等普通域名。
+  STUN_域:
+    <<: *Local
+    payload:
+      - 'DOMAIN-REGEX,(^|\.)stuns?[0-9]*\.[^.]+\.'
+
+  # 保留核心域名，首次下载日本流媒体规则失败时也能分流。
+  日本网站_域:
+    type: inline
+    behavior: domain
+    payload:
+      # DMM、FANZA
+      - '+.dmm.com'
+      - '+.dmm.co.jp'
+      - '+.dmm-extension.com'
+      - '+.dmmapis.com'
+      - '+.dmmrex.com'
+      - '+.fanza.jp'
+      - 'api-p.videomarket.jp'
+      # FC2
+      - '+.fc2.com'
+      - '+.fc2blog.net'
+      - '+.fc2web.com'
+      - '+.fc2cn.com'
+      - '+.fc2china.com'
+      # DLsite、Ci-en
+      - '+.dlsite.com'
+      - '+.dlsite.jp'
+      - '+.dlsite.com.tw'
+      - '+.dlsitestudio.com'
+      - '+.ci-en.jp'
+      - '+.ci-en.net'
+      - '+.chobit.cc'
+  日本流媒体:
+    <<: *HTTP
+    behavior: classical
+    format: text
+    path: ./rules/boxproxy/JapanMedia.txt
+    url: "https://raw.githubusercontent.com/SukkaLab/ruleset.skk.moe/master/Clash/non_ip/stream_jp.txt"
 
   # 同名规则优先采用 Aoife 的来源，每个规则集仅加载一次。
   FanZha:
@@ -400,6 +444,13 @@ rule-providers:
 
 # 按顺序匹配。标有 no-resolve 的规则不主动触发域名解析。
 rules:
+  # 防 WebRTC 泄露。先匹配域名，再拦截使用 IP 的常见 STUN/TURN 端口。
+  # 切到 PASS 后继续匹配后续规则，DNS 拒绝仍然生效。
+  - RULE-SET,STUN_域,🛑 WebRTC
+  - RULE-SET,WebRTC_域,🛑 WebRTC
+  - DST-PORT,3478/5349,🛑 WebRTC
+  - AND,((NETWORK,UDP),(DST-PORT,19302)),🛑 WebRTC
+
   # 反诈拦截和 DNS 出口
   - RULE-SET,FanZha,REJECT-DROP
   - DOMAIN,1.1.1.1,🔗 DNS连接
@@ -410,14 +461,17 @@ rules:
   - RULE-SET,代理名单,🌐 代理名单
   - PROCESS-NAME,sub_store_node,🚀 总模式
 
-  # 广告和 WebRTC。DNS 也会拦截这两类域名，放行时需同步修改 nameserver-policy。
+  # 放行广告域名时需同步修改 nameserver-policy。
   - RULE-SET,No-ads-all_域,🗑️ 广告拦截
-  - RULE-SET,WebRTC_域,🛑 WebRTC
 
   # 广告 IP 清单含部分私网段，先匹配私网直连。
   - RULE-SET,Private_域,🎯 本地直连
   - RULE-SET,Private_IP,🎯 本地直连,no-resolve
   - RULE-SET,No-ads-all_IP,🗑️ 广告拦截,no-resolve
+
+  # 日本网站按域名分流，保留上方自定义名单、广告和私网规则的优先级。
+  - RULE-SET,日本网站_域,🗾 日本网站
+  - RULE-SET,日本流媒体,🗾 日本网站
 
   # 保留原镜像域名的直连规则。上方公共规则从 GitHub 原始地址下载。
   - DOMAIN-KEYWORD,v6.gh-proxy,🎯 本地直连

@@ -1,6 +1,6 @@
 # 自用代理配置
 
-五份主配置共用可对应的基础设置。Loon 单独收紧 DNS 和 WebRTC 分流。代理组、分流顺序、规则源、隧道路由和重写按客户端维护。
+五份主配置共用可对应的基础设置。Loon 和 BoxProxy 各自配置 DNS 与 WebRTC 防护。代理组、分流顺序、规则源、隧道路由和重写按客户端维护。
 
 - [Quantumult X 配置](quantumultx/quantumult.conf)
 - [Loon 配置](loon/loon.conf) · [导入、隐私设置和验证](loon/README.md)
@@ -23,7 +23,22 @@ BoxProxy 默认停用节点订阅。要启用，在本机副本中将 `proxy-pro
 | 运营商登录 | `*.10099.com.cn`、`*.cmpassport.com`、`*.jegotrip.com.cn`、`*.icitymobile.mobi`、`id6.me` |
 | 银行 | `*.pingan.com.cn`、`*.cmbchina.com` |
 
-BoxProxy 可使用本地添加或订阅提供的节点。未添加节点且订阅停用时，空节点组会拒绝连接。公共规则集仍默认直连更新。「🔗 DNS连接」可单独选出口，直连和节点解析使用直连 DoH。原有的广告、WebRTC 拦截和国内、GoogleFCM 等真实 IP 规则保留。Clash 的隧道和监听由 App 管理。
+BoxProxy 可使用本地添加或订阅提供的节点。未添加节点且订阅停用时，空节点组会拒绝连接。「📦 规则订阅」控制远程规则集的下载出口，默认为「🎯 本地直连」，可切换到「🚀 总模式」。启用 YAML 内置节点订阅后，其下载也使用该组。「🔗 DNS连接」可单独选出口，直连和节点解析使用直连 DoH。国内域名、GoogleFCM 等仍使用真实 IP。Clash 的隧道和监听由 App 管理。
+
+## BoxProxy 的 WebRTC 防护
+
+- 本地 `STUN_域` 匹配 `stun`、`stuns` 及其带数字的主机名标签。它与远程 `WebRTC_域` 都跳过 Fake IP，由 DNS 策略返回 `NXDOMAIN`。Mihomo 提示 classical 集合在 DNS 中只匹配域名时，属于预期行为，`STUN_域` 只含域名正则。
+- 连接先检查这两个域名集，再匹配 TCP/UDP 3478、5349 和 UDP 19302。它们使用「🛑 WebRTC」组，默认拒绝连接。普通 UDP 443 不受端口规则限制。
+- 这可能影响语音、视频通话及 TURN 中继。切换到 `PASS` 只会让连接继续匹配后续规则。要同时恢复域名解析，需移除对应的 `nameserver-policy` 项和两条 `fake-ip-filter` 例外。
+- 导入后，确认「🛑 WebRTC」选择「⛔ 拒绝连接」。用 Mihomo DNS 查询 `stun.l.google.com` 应返回 `NXDOMAIN`，普通网站应能正常打开。用 [BrowserLeaks](https://browserleaks.com/webrtc) 检查浏览器是否暴露运营商地址。该测试只反映当前浏览器，应用绕过内核、使用未知域名或直接访问非常用端口时仍有泄露风险。
+
+## BoxProxy 的日本网站分流
+
+「🗾 日本网站」默认选择「🇯🇵 日本节点」。没有匹配的日本节点时，默认的「⏱️ 日本自动」会拒绝连接。需要其他出口时，可单独切换「🗾 日本网站」。手动选择会保留。
+
+- 内联的 `日本网站_域` 覆盖 DMM、FANZA、FC2、DLsite 和 Ci-en 的核心域名。来源包括 [DMM](https://github.com/v2fly/domain-list-community/blob/master/data/dmm)、[FANZA](https://github.com/v2fly/domain-list-community/blob/master/data/dmm-porn)、[FC2](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Clash/Global/Global.list#L30227-L30231) 和 [DLsite](https://github.com/v2fly/domain-list-community/blob/master/data/dlsite)。这些条目随本文件维护，首次下载远程规则失败时也可匹配。
+- `日本流媒体` 每天从 GitHub 更新 [Sukka 的日本流媒体规则](https://github.com/SukkaLab/ruleset.skk.moe/blob/master/Clash/non_ip/stream_jp.txt)，补充 ABEMA、TVer、niconico、Hulu Japan 等。缓存位于 `./rules/boxproxy/JapanMedia.txt`。
+- 自定义名单、广告拦截和私网规则优先。验证时查看连接记录，`www.dmm.com`、`video.fc2.com` 应命中本地集合，`tver.jp` 应命中远程集合。普通 `.jp` 网站沿用已有分流，Pixiv 保留自己的策略组。
 
 ## YAML 缓存与自定义名单
 
@@ -38,7 +53,7 @@ YAML 锚点首字母大写，引用与定义保持同样的大小写。BoxProxy 
 
 ## 修改与验证
 
-修改共同设置时，同步更新受影响的主配置和[离线检查](scripts/check_configs.rb)中的预期值。在仓库根目录执行 `ruby scripts/check_configs.rb`，只需 Ruby 标准库。检查会核对 Loon 的隐私规则、节点和订阅留空状态，确认 BoxProxy 的节点订阅已注释，并在内存中校验模板。检查不会访问订阅或修改配置。修改 DNS 例外时，同时核对系统解析和虚拟 IP 两处设置。
+修改共同设置时，同步更新受影响的主配置和[离线检查](scripts/check_configs.rb)中的预期值。在仓库根目录执行 `ruby scripts/check_configs.rb`，只需 Ruby 标准库。检查会核对 Loon 的隐私规则、节点和订阅留空状态，验证 BoxProxy 的 WebRTC 拦截和 DNS 策略、日本网站默认出口与规则顺序，确认节点订阅已注释，并在内存中校验模板。检查不会访问订阅或修改配置。修改 DNS 例外时，同时核对系统解析和虚拟 IP 两处设置。
 
 导入本机副本后，检查局域网设备名称、运营商一键登录、银行登录和普通网站解析。排查时先确认客户端选用的是文件内的 DNS 和规则，避免全局覆写改变实际行为。
 

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# 离线检查公共设置和 Loon 的隐私规则。不要输出配置值，避免暴露私人订阅。
+# 离线检查公共设置和客户端隐私规则。不要输出配置值，避免暴露私人订阅。
 require 'yaml'
 
 ROOT = File.expand_path('..', __dir__)
@@ -46,6 +46,53 @@ def check_providers(file, cfg)
   paths
 end
 
+def check_boxproxy_webrtc(file, cfg)
+  group = cfg.fetch('proxy-groups').find { |g| g['name'] == '🛑 WebRTC' }
+  check(file, 'WebRTC 策略组', group && group['type'] == 'select')
+  default = group.fetch('proxies').first
+  check(file, 'WebRTC 默认拒绝', cfg.fetch('proxies').any? { |p| p['name'] == default && p['type'] == 'reject' })
+
+  domains = %w[STUN_域 WebRTC_域]
+  guards = domains.map { |name| "RULE-SET,#{name},🛑 WebRTC" }
+  guards += ['DST-PORT,3478/5349,🛑 WebRTC', 'AND,((NETWORK,UDP),(DST-PORT,19302)),🛑 WebRTC']
+  check(file, 'WebRTC 域名和端口拦截优先级', cfg.fetch('rules').first(guards.size) == guards)
+  dns = cfg.fetch('dns')
+  filters = dns.fetch('fake-ip-filter')
+  check(file, 'WebRTC 跳过 Fake IP', domains.all? { |name| filters.include?("rule-set:#{name}") })
+  policy = dns.fetch('nameserver-policy')
+  check(file, 'WebRTC DNS 拒绝', policy["RULE-SET:#{domains.join(',')}"] == ['rcode://name_error'])
+
+  stun = cfg.fetch('rule-providers').fetch('STUN_域')
+  check(file, 'STUN 内联域名规则', stun['type'] == 'inline' && stun['behavior'] == 'classical' &&
+        stun.fetch('payload').size == 1 && stun['payload'].first.start_with?('DOMAIN-REGEX,'))
+  pattern = Regexp.new(stun['payload'].first.delete_prefix('DOMAIN-REGEX,'), Regexp::IGNORECASE)
+  blocked = %w[stun.cloudflare.com stun1.l.google.com global.stun.twilio.com stuns.example.org]
+  allowed = %w[stunning.example.org antistun.example.org www.example.org]
+  check(file, 'STUN 域名范围', blocked.all? { |s| pattern.match?(s) } && allowed.none? { |s| pattern.match?(s) })
+end
+
+def check_boxproxy_japan(file, cfg)
+  group = cfg.fetch('proxy-groups').find { |g| g['name'] == '🗾 日本网站' }
+  check(file, '日本网站默认出口', group && group['type'] == 'select' &&
+        group['default-selected'] == '🇯🇵 日本节点' && group.fetch('proxies').include?('🇯🇵 日本节点'))
+
+  local = cfg.fetch('rule-providers').fetch('日本网站_域')
+  domains = local.fetch('payload')
+  required = %w[+.dmm.com +.dmm.co.jp +.fanza.jp +.fc2.com +.fc2blog.net +.fc2web.com +.dlsite.com +.ci-en.net]
+  check(file, '日本网站核心域名', local['type'] == 'inline' && local['behavior'] == 'domain' &&
+        (required - domains).empty? && (domains & %w[+.jp +.co.jp +.akamaized.net +.cloudfront.net]).empty?)
+  media = cfg.fetch('rule-providers').fetch('日本流媒体')
+  check(file, '日本流媒体规则源', media['type'] == 'http' && media['behavior'] == 'classical' &&
+        media['format'] == 'text' && media.fetch('url').end_with?('/Clash/non_ip/stream_jp.txt'))
+
+  rules = cfg.fetch('rules')
+  order = ['RULE-SET,直连名单,', 'RULE-SET,No-ads-all_IP,', 'RULE-SET,日本网站_域,🗾 日本网站',
+           'RULE-SET,日本流媒体,🗾 日本网站', 'RULE-SET,CN_域,'].map do |prefix|
+    rules.index { |r| r.start_with?(prefix) }
+  end
+  check(file, '日本网站分流顺序', order.all? && order == order.sort)
+end
+
 def check_yaml(file, placeholder)
   text = File.read(File.join(ROOT, file))
   YAML.parse(text).each do |node|
@@ -55,6 +102,8 @@ def check_yaml(file, placeholder)
   end
   cfg = YAML.safe_load(text, aliases: true)
   if file == 'BoxProxy/Mihomo.yaml'
+    check_boxproxy_webrtc(file, cfg)
+    check_boxproxy_japan(file, cfg)
     # 只在内存中恢复模板，继续检查占位符、缓存路径和测速参数。
     check(file, '节点订阅应保持注释', !cfg.key?('proxy-providers'))
     template = text[/^# proxy-providers:\r?\n(?:#   .*\n)+/]
@@ -185,7 +234,7 @@ begin
   check_quantumult('quantumultx/quantumult.conf')
   check_loon('loon/loon.conf')
   check_shadowrocket('shadowrocket/shadowrocket.conf')
-  puts '五份主配置的公共设置和 Loon 隐私规则检查通过。'
-rescue Psych::Exception, KeyError, TypeError, NoMethodError, SystemCallError => e
+  puts '五份主配置的公共设置、BoxProxy 分流及 BoxProxy、Loon 隐私规则检查通过。'
+rescue Psych::Exception, KeyError, TypeError, NoMethodError, RegexpError, SystemCallError => e
   abort "无法读取配置或缺少必要字段（#{e.class}）。"
 end
