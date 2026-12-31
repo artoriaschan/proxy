@@ -53,11 +53,11 @@
 
 ## 可选插件
 
-主配置的 `[Plugin]` 默认留空。DNS 接管、STUN 拦截、国内直连和 AI 分流均可独立工作。只使用这些功能时，无需添加插件、安装证书或开启 MitM。
+主配置的 `[Plugin]` 预置了以下 10 个插件，默认全部停用。DNS 接管、STUN 拦截、国内直连和 AI 分流均可独立工作。只使用这些功能时，无需启用插件、安装证书或开启 MitM。
 
-在 iPhone 上先查看插件内容，确认信任来源后再点「导入 Loon」。如果没有跳转，复制「查看内容」的链接，粘贴到 Loon 的插件添加页面。[官方导入格式](https://nsloon.app/docs/Scheme/)
+先点「查看内容」核对来源和功能，确认信任后在 Loon 插件列表中按需启用。已有的插件无需重复导入。缺少某个插件时，可点对应的「导入 Loon」单独补充。如果没有跳转，复制「查看内容」的链接，粘贴到 Loon 的插件添加页面。[官方导入格式](https://nsloon.app/docs/Scheme/)
 
-| 插件 | 原始文件 | 按需导入 |
+| 插件 | 原始文件 | 单独补充 |
 | --- | --- | --- |
 | 禁止 HTTPDNS | [查看内容](https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rewrite/Loon/BlockHTTPDNS/BlockHTTPDNS.plugin) | [导入 Loon](https://www.nsloon.com/openloon/import?plugin=https%3A%2F%2Fraw.githubusercontent.com%2Fblackmatrix7%2Fios_rule_script%2Fmaster%2Frewrite%2FLoon%2FBlockHTTPDNS%2FBlockHTTPDNS.plugin) |
 | 安全重定向 | [查看内容](https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rewrite/Loon/SafeRedirect/SafeRedirect.plugin) | [导入 Loon](https://www.nsloon.com/openloon/import?plugin=https%3A%2F%2Fraw.githubusercontent.com%2Fblackmatrix7%2Fios_rule_script%2Fmaster%2Frewrite%2FLoon%2FSafeRedirect%2FSafeRedirect.plugin) |
@@ -70,14 +70,14 @@
 | TikTok 日本 | [查看内容](https://raw.githubusercontent.com/Semporia/TikTok-Unlock/master/Loon/TikTok-JP.plugin) | [导入 Loon](https://www.nsloon.com/openloon/import?plugin=https%3A%2F%2Fraw.githubusercontent.com%2FSemporia%2FTikTok-Unlock%2Fmaster%2FLoon%2FTikTok-JP.plugin) |
 | TikTok 韩国 | [查看内容](https://raw.githubusercontent.com/Semporia/TikTok-Unlock/master/Loon/TikTok-KR.plugin) | [导入 Loon](https://www.nsloon.com/openloon/import?plugin=https%3A%2F%2Fraw.githubusercontent.com%2FSemporia%2FTikTok-Unlock%2Fmaster%2FLoon%2FTikTok-KR.plugin) |
 
-哔哩哔哩、YouTube、知乎和 Spotify 插件会引用第三方脚本。使用 HTTPS 重写前，核对插件声明的解密域名和[隐私风险](https://nsloon.app/privacy/)。TikTok 地区插件只选一个，导入后将插件策略设为 `TikTok`，并在同名组中选择对应地区的节点。
+哔哩哔哩、YouTube、知乎和 Spotify 插件会引用第三方脚本。使用 HTTPS 重写前，核对插件声明的解密域名和[隐私风险](https://nsloon.app/privacy/)。TikTok 地区插件最多启用一个，预设策略为 `TikTok`，请在同名组中选择对应地区的节点。单独导入时也要将插件策略设为 `TikTok`。
 
 ### 插件提示「无此文件或目录」
 
-- **旧配置导入后出现多条报错**。先备份手机上的配置和订阅。可以只移除列表里不需要的旧插件条目，保留自己添加的插件和节点。也可以单独导入新版配置，确认节点和分流正常后再切换。
+- **导入后多条插件报错**。先在插件列表中挑一个需要使用的插件，单独更新并查看下载结果。无需为消除提示批量启用插件或重新导入整份配置。
 - **单个插件仍报错**。在同一台手机的 Safari 中打开对应原始文件。若能看到插件文本，检查 Loon 中该插件的下载或更新结果，必要时备份自定义参数后单独重新导入。
 - **远程规则也无法更新**。插件和规则都托管在 `raw.githubusercontent.com`。先检查手机能否访问该域名，并确认 GitHub 策略组所选节点可用。不要为此关闭证书校验。
 
 ## 离线检查
 
-在仓库根目录运行 `ruby scripts/check_configs.rb` 可离线核对 DNS 例外、STUN 和端口拦截顺序、UDP 回落、IP 规则、兜底组以及节点、订阅和插件是否留空。检查不下载远程资源，也无法读取 App 设置或验证设备出口。
+在仓库根目录运行 `ruby scripts/check_configs.rb` 可离线核对 DNS 例外、STUN 和端口拦截顺序、UDP 回落、IP 规则、兜底组、节点和订阅留空状态、预置插件清单及默认停用状态和 TikTok 插件策略。检查不下载远程资源，也无法读取 App 设置或验证设备出口。

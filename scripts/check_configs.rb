@@ -202,6 +202,19 @@ def check_loon_rules(file)
         choices.include?('PROXY') && !choices.include?('DIRECT'))
 end
 
+def check_loon_plugins(file)
+  plugins = section_lines(file, 'Plugin').map { |line| line.split(',', -1).map(&:strip) }
+  expected = %w[BlockHTTPDNS SafeRedirect bilibili youtube zhihu spotify TikTok-US TikTok-TW TikTok-JP TikTok-KR]
+  names = plugins.map { |url, *_| File.basename(url) }
+  check(file, '预置插件清单', names.sort == expected.map { |name| "#{name}.plugin" }.sort)
+  plugins.each do |url, *options|
+    check(file, '预置插件默认停用', options.grep(/^enabled\s*=/i) == ['enabled=false'])
+    next unless File.basename(url).start_with?('TikTok-')
+
+    check(file, 'TikTok 插件策略', options.grep(/^policy\s*=/i) == ['policy=TikTok'])
+  end
+end
+
 def check_loon(file)
   general = section(file, 'General')
   check(file, 'IPv6 接管和 IPv4 出站', general['ip-mode'] == ['v4-only'] && general['ipv6-vif'] == ['always'])
@@ -215,7 +228,7 @@ def check_loon(file)
   check(file, 'DoH 初始地址', hosts.delete('dns.alidns.com') == ['"223.5.5.5,223.6.6.6"'])
   check(file, '仅局域网使用系统解析', hosts.keys.sort == INI_LAN.sort && hosts.values.all? { |v| v == ['server:system'] })
   check(file, '本地节点和订阅应留空', section(file, 'Proxy').empty? && section(file, 'Remote Proxy').empty?)
-  check(file, '可选插件应按需导入', section_lines(file, 'Plugin').empty?)
+  check_loon_plugins(file)
   check_loon_rules(file)
 end
 

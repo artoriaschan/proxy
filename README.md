@@ -3,7 +3,7 @@
 五份主配置共用可对应的基础设置。Loon 和 BoxProxy 各自配置 DNS 与 WebRTC 防护。代理组、分流顺序、规则源、隧道路由和重写按客户端维护。
 
 - [Quantumult X 配置](quantumultx/quantumult.conf)
-- [Loon 配置](loon/loon.conf) · [导入、隐私设置和验证](loon/README.md) · [按需导入插件](loon/README.md#可选插件)
+- [Loon 配置](loon/loon.conf) · [导入、隐私设置和验证](loon/README.md) · [预置插件和排错](loon/README.md#可选插件)
 - [Clash 手机配置](clash/clash.yaml) · [导入、分流和内置懒人规则对照](clash/README.md)
 - [BoxProxy / Mihomo 配置](BoxProxy/Mihomo.yaml)
 - [Shadowrocket 配置](shadowrocket/shadowrocket.conf)
@@ -53,7 +53,7 @@ YAML 锚点首字母大写，引用与定义保持同样的大小写。BoxProxy 
 
 ## 修改与验证
 
-修改共同设置时，同步更新受影响的主配置和[离线检查](scripts/check_configs.rb)中的预期值。在仓库根目录执行 `ruby scripts/check_configs.rb`，只需 Ruby 标准库。检查会核对 Loon 的隐私规则及节点、订阅和插件留空状态，验证 BoxProxy 的 WebRTC 拦截和 DNS 策略、日本网站默认出口与规则顺序，确认节点订阅已注释，并在内存中校验模板。检查不会访问订阅或修改配置。修改 DNS 例外时，同时核对系统解析和虚拟 IP 两处设置。
+修改共同设置时，同步更新受影响的主配置和[离线检查](scripts/check_configs.rb)中的预期值。在仓库根目录执行 `ruby scripts/check_configs.rb`，只需 Ruby 标准库。检查会核对 Loon 的隐私规则、节点和订阅留空状态、预置插件清单及默认停用状态，验证 BoxProxy 的 WebRTC 拦截和 DNS 策略、日本网站默认出口与规则顺序，确认节点订阅已注释，并在内存中校验模板。检查不会访问订阅或修改配置。修改 DNS 例外时，同时核对系统解析和虚拟 IP 两处设置。
 
 导入本机副本后，检查局域网设备名称、运营商一键登录、银行登录和普通网站解析。排查时先确认客户端选用的是文件内的 DNS 和规则，避免全局覆写改变实际行为。
 
