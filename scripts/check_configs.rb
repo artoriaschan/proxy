@@ -215,6 +215,7 @@ def check_loon(file)
   check(file, 'DoH 初始地址', hosts.delete('dns.alidns.com') == ['"223.5.5.5,223.6.6.6"'])
   check(file, '仅局域网使用系统解析', hosts.keys.sort == INI_LAN.sort && hosts.values.all? { |v| v == ['server:system'] })
   check(file, '本地节点和订阅应留空', section(file, 'Proxy').empty? && section(file, 'Remote Proxy').empty?)
+  check(file, '可选插件应按需导入', section_lines(file, 'Plugin').empty?)
   check_loon_rules(file)
 end
 
