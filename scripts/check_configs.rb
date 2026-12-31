@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# 只检查四个客户端共用的设置。不要输出配置值，避免暴露私人订阅。
+# 只检查主配置的公共设置。不要输出配置值，避免暴露私人订阅。
 require 'yaml'
 
 ROOT = File.expand_path('..', __dir__)
@@ -8,7 +8,7 @@ DOH = %w[https://dns.alidns.com/dns-query https://doh.pub/dns-query].freeze
 BOOTSTRAP = %w[https://223.5.5.5/dns-query https://223.6.6.6/dns-query].freeze
 SYSTEM = %w[+.local +.lan +.home.arpa localhost *.10099.com.cn *.cmpassport.com
             *.jegotrip.com.cn *.icitymobile.mobi id6.me *.pingan.com.cn *.cmbchina.com].freeze
-# YAML 的 +. 同时匹配根域和子域，另两个客户端把两者分开列出。
+# YAML 的 +. 同时匹配根域和子域，INI 配置把两者分开列出。
 INI_SYSTEM = SYSTEM.flat_map { |s| s.start_with?('+.') ? [s[2..-1], "*#{s[1..-1]}"] : [s] }.freeze
 CHECK_URL = 'https://www.gstatic.com/generate_204'
 HEALTH = { 'url' => CHECK_URL, 'interval' => 1800, 'timeout' => 3000, 'lazy' => true }.freeze
@@ -122,13 +122,27 @@ def check_quantumult(file)
   check(file, '系统解析例外', dns['server'].sort == INI_SYSTEM.map { |s| "/#{s}/system" }.sort)
 end
 
+def check_host_exceptions(file, general, key)
+  hosts = section(file, 'Host')
+  check(file, '真实 IP 例外', csv(general, key).sort == INI_SYSTEM.sort)
+  check(file, '系统解析例外', hosts.select { |_, v| v == ['server:system'] }.keys.sort == INI_SYSTEM.sort)
+end
+
+def check_loon(file)
+  general = section(file, 'General')
+  check(file, 'IPv6', general['ip-mode'] == ['v4-only'] && general['ipv6-vif'] == ['off'])
+  check(file, '节点测速', general['proxy-test-url'] == [CHECK_URL] && general['test-timeout'] == ['3'])
+  check(file, 'DoH', general['doh-server'].size == 1 && csv(general, 'doh-server') == DOH &&
+        %w[dns-server doq-server doh3-server].all? { |key| general[key].empty? })
+  check_host_exceptions(file, general, 'real-ip')
+  check(file, '本地节点和订阅应留空', section(file, 'Proxy').empty? && section(file, 'Remote Proxy').empty?)
+end
+
 def check_shadowrocket(file)
   general = section(file, 'General')
-  hosts = section(file, 'Host')
   check(file, 'IPv6', general['ipv6'] == ['false'])
   check(file, 'DoH', csv(general, 'dns-server') == DOH && general['dns-direct-system'] == ['false'])
-  check(file, '真实 IP 例外', csv(general, 'always-real-ip').sort == INI_SYSTEM.sort)
-  check(file, '系统解析例外', hosts.select { |_, v| v == ['server:system'] }.keys.sort == INI_SYSTEM.sort)
+  check_host_exceptions(file, general, 'always-real-ip')
 end
 
 begin
@@ -136,8 +150,9 @@ begin
   paths += check_yaml('clash/clash.yaml', '')
   check('两份 YAML', '缓存路径唯一性', paths.uniq.size == paths.size)
   check_quantumult('quantumultx/quantumult.conf')
+  check_loon('loon/loon.conf')
   check_shadowrocket('shadowrocket/shadowrocket.conf')
-  puts '四份主配置的公共设置检查通过。'
+  puts '五份主配置的公共设置检查通过。'
 rescue Psych::Exception, KeyError, TypeError, NoMethodError, SystemCallError => e
   abort "无法读取配置或缺少必要字段（#{e.class}）。"
 end
