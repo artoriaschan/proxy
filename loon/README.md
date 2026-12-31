@@ -1,15 +1,26 @@
 # Loon 自用配置
 
-[loon.conf](loon.conf) 沿用 [Quantumult X](../quantumultx/quantumult.conf) 的 30 个策略组，另外显式定义了 `PROXY`。只需导入这一份文件。基础分流和域名拦截无需证书或插件。
+[loon.conf](loon.conf) 沿用 [Quantumult X](../quantumultx/quantumult.conf) 的 30 个策略组，另外显式定义了 `PROXY`。国内服务按规则直连，未匹配流量默认走代理。直连服务仍能看到运营商分配的公网地址。基础防护无需插件或解密证书。
 
 ## 首次使用
 
-1. 把 [loon.conf](loon.conf) 保存到 iPhone 的「文件」，在 Loon 中导入并选用这份配置。
+1. 将 [loon.conf](loon.conf) 保存到 iPhone 的「文件」，在 Loon 中导入并选用。UDP DNS 接管需要 Loon 3.2.5 (789) 或更高版本。
 2. 在「配置」里添加本地节点或[节点订阅](https://nsloon.app/docs/Node/subscription/)。优先选服务商提供的 Loon 格式或通用节点 URI。请勿提交带私人订阅、节点或证书的副本。
-3. 等节点和远程规则下载完成，选用「规则」模式。在 `PROXY` 里选常用节点，再到「🕹️ 终极清单」确认未匹配流量的出口。想让两者同步，可以把「🕹️ 终极清单」改选「🚀 全球加速」。
-4. 查看「🇺🇸 北美」「🇭🇰 香港」「🇯🇵 日本」有没有节点。地区筛选使用[节点名称](https://nsloon.app/docs/Node/nodefilter/)，支持中文、英文、旗帜及常见地区代码。若分组为空，核对订阅和 `[Remote Filter]`，或在服务组中改选可用出口。
+3. **在 Loon 的「DNS 服务器」页关闭[查询回落](https://nsloon.app/docs/DNS/)**。否则加密 DNS 失败时，Loon 默认可改用普通 DNS。关闭后，如果 DoH 不可用，解析可能失败。
+4. 等节点和远程规则下载完成，选择「规则」模式，推荐搭配 [TUN Only](https://nsloon.app/docs/Scheme/)。在 `PROXY` 里选常用节点，再到「🕹️ 终极清单」确认未匹配流量的出口。想让两者同步，可把「🕹️ 终极清单」改选「🚀 全球加速」。
+5. 查看「🇺🇸 北美」「🇭🇰 香港」「🇯🇵 日本」有没有节点。地区筛选使用[节点名称](https://nsloon.app/docs/Node/nodefilter/)，支持中文、英文、旗帜及常见地区代码。若分组为空，核对订阅和 `[Remote Filter]`，或在服务组中改选可用出口。
 
 如果只有 Clash YAML 且导入后没有节点，可以尝试 [Sub-Store 资源解析器](https://github.com/sub-store-org/Sub-Store/wiki/Loon-资源解析器说明)。第三方脚本可以读取订阅内容，模板默认关闭它。确认信任后，在本机副本中取消 `[General]` 下 `resource-parser` 的注释，再在对应订阅上启用解析器（`parser-enabled=true`）并更新。
+
+## 隐私设置
+
+| 保护范围 | 配置行为和限制 |
+| --- | --- |
+| DNS | 接管进入 Loon 的 UDP 53，拒绝 TCP 53、标准端口 853 的 DoT 和 DoQ，另拦截几个常用 HTTPDNS 域名。应用自带的 HTTPS 解析或自定义端口仍可能绕过这些限制。[通用配置](https://nsloon.app/docs/General/) |
+| 本地解析 | 仅局域网名称显式使用系统 DNS。运营商登录和银行域名仍使用真实 IP 并直连，改用阿里 DoH。只保留一家解析服务，避免并发向两家发送查询。`[Host]` 为 DoH 主机配置初始地址。若某个登录服务依赖运营商 DNS，可能无法登录。 |
+| 代理解析 | IP 规则使用 [no-resolve](https://nsloon.app/docs/Rule/ip_rule/)，避免为了匹配网段额外解析域名。DoH 加密传输，解析方仍能看到收到的查询。配置无法保证每个查询都从代理出口发出。[订阅内的 Host 映射](https://nsloon.app/docs/Node/subscription/)可能覆盖主配置。 |
+| WebRTC | `disable-stun` 禁止 UDP STUN，首条[协议规则](https://nsloon.app/docs/Rule/protocol_rule/)拒绝可识别的 STUN。节点不支持 UDP 时拒绝转发。这些限制也会影响国内应用，可能导致实时通话或 P2P 连接失败。浏览器仍可能暴露其他网络接口的地址。[WebRTC 地址处理标准](https://www.rfc-editor.org/rfc/rfc8828.html#section-3) |
+| 隧道和 IPv6 | 不显式绕过私网或 Apple 网段。私网按规则直连，`17.0.0.0/8` 交给 Apple 组。`ipv6-vif = always` 配合 `ip-mode = v4-only`，让进入隧道的 IPv6 连接被拒绝。系统未交给隧道的流量和 VPN 断开期间的流量不受文件保护。[Apple 路由说明](https://developer.apple.com/documentation/networkextension/routing-your-vpn-network-traffic) |
 
 ## 选线和分流
 
@@ -21,7 +32,7 @@
 | Apple、GitHub、Google、TikTok、Twitch 等 | 跟随全球加速。GitHub 关键词和 Twitch 域名各自交给同名组，可单独切换 |
 | 哔哩哔哩、港台番剧、DMM | 分别为直连、香港、日本。港台番剧包括巴哈姆特和哔哩哔哩国际版 |
 
-[Loon 匹配规则](https://nsloon.app/docs/Rule/)时，本地规则优先于插件和订阅，域名规则先于 IP 规则。`FINAL` 仅接收其余流量。远程清单先处理误拦截、广告和微信，再按服务分流，最后匹配公共代理名单和 ChinaMax。苹果、隐私和国内网站的域名表与主表配套使用，见 [Apple 规则说明](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Loon/Apple/README.md)。
+[Loon 匹配规则](https://nsloon.app/docs/Rule/)时，本地规则优先于插件和订阅，域名规则先于 IP 规则。远程清单先拦截追踪和广告，接着匹配应用和公共代理名单，最后匹配微信、[国内域名](https://github.com/Loyalsoldier/surge-rules)和[国内 IPv4](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Loon/ChinaIPs/README.md)。不再用 Unbreak 把部分 Google 及统计服务提前直连，也不再按 ChinaMax 的宽泛关键词判定直连。远程名单会变化，敏感服务应核对实际命中的策略。
 
 原来的 AI 规则为 Clash YAML，改用 [Loon AI 合集](https://github.com/fmz200/wool_scripts/blob/main/Loon/rule/AI.list)，另在本地补了 Cursor 等域名。两份清单的范围有差异。AI 合集排在 Google 前，命中的 Gemini 请求使用 OpenAI 组。可在请求记录里核对以下样例。
 
@@ -32,10 +43,16 @@
 | `github.com`、`www.youtube.com`、`www.twitch.tv` | 分别为 GitHub、Google、Twitch |
 | `api.bilibili.com`、`www.bilibili.tv` | 分别为哔哩哔哩、港台番剧 |
 
-## DNS 和插件
+## 在 iPhone 上验证
 
-DNS 与[仓库共同设置](../README.md#共同设置)一致。Loon 的 `test-timeout` 单位为秒。若希望 DoH 失败时仍不使用普通 DNS，在 App 的 DNS 服务器页面关闭[查询回落](https://nsloon.app/docs/DNS/)。局域网、运营商登录和银行域名仍按 `[Host]` 显式使用系统 DNS。原配置中的 `17.0.0.0/8` 继续绕过隧道，这部分 IP 流量可能不会出现在 Apple 组里。
+分别在 Wi-Fi、蜂窝网络以及切换网络后复查。以下外部测试会向测试方暴露连接地址和测试结果，不要公开含真实 IP 或订阅的截图。
+
+1. 在 Loon 请求记录中确认上表的直连和代理样例。检查测试站本身也走代理，记录选中的出口。若测试站命中直连，先排查规则。
+2. 用 [BrowserLeaks](https://browserleaks.com/ip) 对比网页出口、WebRTC 公网候选地址和 IPv6。若出现本机运营商分配的公网 IPv4 或 IPv6，暂停敏感访问。仅出现私网地址或没有候选地址都不足以证明其他流量安全。
+3. 用 [DNS Leak Test](https://www.dnsleaktest.com/) 的扩展测试查看[递归解析器](https://www.dnsleaktest.com/what-is-the-difference.html)。若代理访问出现本地运营商的解析器，检查查询回落、浏览器安全 DNS、订阅映射和应用内置 DNS。解析器的地区、数量或 IP 与代理不同，单凭这一点无法判断泄漏，也无法证明查询是否走了代理。
+
+## 可选插件
 
 `[Plugin]` 里的 HTTPDNS 拦截、安全重定向、应用净化和 TikTok 地区重写默认停用。仅迁移有对应 Loon 版本的部分功能。启用前先核对[插件](https://nsloon.app/docs/Plugin/)的脚本、规则和解密范围。HTTPS 重写还需要在设备上配置 MitM。TikTok 地区插件只选一个，并在 TikTok 组手选对应地区节点。插件异常时先停用该插件，再核对基础分流。
 
-在仓库根目录运行 `ruby scripts/check_configs.rb` 可离线检查公共设置以及节点、订阅是否留空。此检查不会下载远程资源。
+在仓库根目录运行 `ruby scripts/check_configs.rb` 可离线核对 DNS 例外、STUN 和端口拦截顺序、UDP 回落、IP 规则、兜底组以及节点和订阅是否留空。检查不下载远程资源，也无法读取 App 设置或验证设备出口。

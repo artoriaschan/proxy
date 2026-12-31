@@ -1,15 +1,18 @@
 # frozen_string_literal: true
 
-# 只检查主配置的公共设置。不要输出配置值，避免暴露私人订阅。
+# 离线检查公共设置和 Loon 的隐私规则。不要输出配置值，避免暴露私人订阅。
 require 'yaml'
 
 ROOT = File.expand_path('..', __dir__)
 DOH = %w[https://dns.alidns.com/dns-query https://doh.pub/dns-query].freeze
 BOOTSTRAP = %w[https://223.5.5.5/dns-query https://223.6.6.6/dns-query].freeze
-SYSTEM = %w[+.local +.lan +.home.arpa localhost *.10099.com.cn *.cmpassport.com
-            *.jegotrip.com.cn *.icitymobile.mobi id6.me *.pingan.com.cn *.cmbchina.com].freeze
+LAN = %w[+.local +.lan +.home.arpa localhost].freeze
+LOGIN = %w[*.10099.com.cn *.cmpassport.com *.jegotrip.com.cn *.icitymobile.mobi
+           id6.me *.pingan.com.cn *.cmbchina.com].freeze
+SYSTEM = (LAN + LOGIN).freeze
 # YAML 的 +. 同时匹配根域和子域，INI 配置把两者分开列出。
-INI_SYSTEM = SYSTEM.flat_map { |s| s.start_with?('+.') ? [s[2..-1], "*#{s[1..-1]}"] : [s] }.freeze
+INI_LAN = LAN.flat_map { |s| s.start_with?('+.') ? [s[2..-1], "*#{s[1..-1]}"] : [s] }.freeze
+INI_SYSTEM = (INI_LAN + LOGIN).freeze
 CHECK_URL = 'https://www.gstatic.com/generate_204'
 HEALTH = { 'url' => CHECK_URL, 'interval' => 1800, 'timeout' => 3000, 'lazy' => true }.freeze
 
@@ -92,18 +95,26 @@ def check_yaml(file, placeholder)
   check_providers(file, cfg)
 end
 
-# 保留重复键。Quantumult X 每个例外使用一条 server 指令。
-def section(file, name)
+def section_lines(file, name)
   active = false
-  entries = Hash.new { |h, k| h[k] = [] }
+  lines = []
   File.foreach(File.join(ROOT, file)) do |line|
     line = line.strip
     if line.start_with?('[')
       active = line == "[#{name}]"
     elsif active && !line.empty? && !line.start_with?('#', ';', '//')
-      key, _, value = line.partition('=')
-      entries[key.strip] << value.strip
+      lines << line
     end
+  end
+  lines
+end
+
+# 保留重复键。Quantumult X 每个例外使用一条 server 指令。
+def section(file, name)
+  entries = Hash.new { |h, k| h[k] = [] }
+  section_lines(file, name).each do |line|
+    key, _, value = line.partition('=')
+    entries[key.strip] << value.strip
   end
   entries
 end
@@ -122,27 +133,49 @@ def check_quantumult(file)
   check(file, '系统解析例外', dns['server'].sort == INI_SYSTEM.map { |s| "/#{s}/system" }.sort)
 end
 
-def check_host_exceptions(file, general, key)
-  hosts = section(file, 'Host')
-  check(file, '真实 IP 例外', csv(general, key).sort == INI_SYSTEM.sort)
-  check(file, '系统解析例外', hosts.select { |_, v| v == ['server:system'] }.keys.sort == INI_SYSTEM.sort)
+def check_loon_rules(file)
+  rules = section_lines(file, 'Rule')
+  guards = ['PROTOCOL,STUN,REJECT', 'AND,((PROTOCOL,TCP),(DEST-PORT,53)),REJECT', 'DEST-PORT,853,REJECT']
+  check(file, 'STUN 和 DNS 拦截优先级', rules.first(guards.length).sort == guards.sort)
+  check(file, '本地 IP 规则按已有地址匹配',
+        rules.grep(/\A(?:IP-CIDR6?|IP-ASN|GEOIP),/i).all? { |line| line.end_with?(',no-resolve') })
+  login_rules = LOGIN.map do |host|
+    host.start_with?('*.') ? "DOMAIN-SUFFIX,#{host[2..-1]},DIRECT" : "DOMAIN,#{host},DIRECT"
+  end
+  check(file, '登录域名直连', (login_rules - rules).empty?)
+  check(file, 'Apple 网段归属', rules.include?('IP-CIDR,17.0.0.0/8,Apple,no-resolve'))
+  direct = section_lines(file, 'Remote Rule').select { |line| line.match?(/,\s*policy=DIRECT,/i) }
+  check(file, '远程直连清单', direct.map { |line| File.basename(line.partition(',').first) }.sort ==
+        %w[ChinaIPs_No_IPv6.list WeChat.list direct.txt] && direct.all? { |line| line.include?('enabled=true') })
+  final = '🕹️ 终极清单'
+  choices = csv(section(file, 'Proxy Group'), final)
+  check(file, '未匹配流量默认代理', rules.grep(/^FINAL,/i) == ["FINAL,#{final}"] &&
+        choices.include?('PROXY') && !choices.include?('DIRECT'))
 end
 
 def check_loon(file)
   general = section(file, 'General')
-  check(file, 'IPv6', general['ip-mode'] == ['v4-only'] && general['ipv6-vif'] == ['off'])
+  check(file, 'IPv6 接管和 IPv4 出站', general['ip-mode'] == ['v4-only'] && general['ipv6-vif'] == ['always'])
+  check(file, 'STUN 和 UDP', general['disable-stun'] == ['true'] && general['udp-fallback-mode'] == ['REJECT'])
+  check(file, '隧道例外', general['bypass-tun'].empty? && general['skip-proxy'].empty?)
   check(file, '节点测速', general['proxy-test-url'] == [CHECK_URL] && general['test-timeout'] == ['3'])
-  check(file, 'DoH', general['doh-server'].size == 1 && csv(general, 'doh-server') == DOH &&
+  check(file, 'DoH 和 UDP DNS 接管', general['doh-server'] == [DOH.first] && general['hijack-dns'] == ['*:53'] &&
         %w[dns-server doq-server doh3-server].all? { |key| general[key].empty? })
-  check_host_exceptions(file, general, 'real-ip')
+  check(file, '真实 IP 例外', csv(general, 'real-ip').sort == INI_SYSTEM.sort)
+  hosts = section(file, 'Host')
+  check(file, 'DoH 初始地址', hosts.delete('dns.alidns.com') == ['"223.5.5.5,223.6.6.6"'])
+  check(file, '仅局域网使用系统解析', hosts.keys.sort == INI_LAN.sort && hosts.values.all? { |v| v == ['server:system'] })
   check(file, '本地节点和订阅应留空', section(file, 'Proxy').empty? && section(file, 'Remote Proxy').empty?)
+  check_loon_rules(file)
 end
 
 def check_shadowrocket(file)
   general = section(file, 'General')
   check(file, 'IPv6', general['ipv6'] == ['false'])
   check(file, 'DoH', csv(general, 'dns-server') == DOH && general['dns-direct-system'] == ['false'])
-  check_host_exceptions(file, general, 'always-real-ip')
+  hosts = section(file, 'Host')
+  check(file, '真实 IP 例外', csv(general, 'always-real-ip').sort == INI_SYSTEM.sort)
+  check(file, '系统解析例外', hosts.select { |_, v| v == ['server:system'] }.keys.sort == INI_SYSTEM.sort)
 end
 
 begin
@@ -152,7 +185,7 @@ begin
   check_quantumult('quantumultx/quantumult.conf')
   check_loon('loon/loon.conf')
   check_shadowrocket('shadowrocket/shadowrocket.conf')
-  puts '五份主配置的公共设置检查通过。'
+  puts '五份主配置的公共设置和 Loon 隐私规则检查通过。'
 rescue Psych::Exception, KeyError, TypeError, NoMethodError, SystemCallError => e
   abort "无法读取配置或缺少必要字段（#{e.class}）。"
 end
