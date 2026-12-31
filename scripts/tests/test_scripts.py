@@ -85,15 +85,24 @@ class ConfigTests(unittest.TestCase):
         text = (checks.ROOT / name).read_text(encoding="utf-8")
         plugins = checks.parse_sections(text)["Plugin"]
         checks.check_loon_plugins(name, plugins)
-        with self.assertRaises(SystemExit):
-            checks.check_loon_plugins(name, [*plugins, "https://example.invalid/extra.plugin,enabled=false"])
-        for change in (
-            plugins[1:],
-            [plugins[0].replace("enabled=true", "enabled=false"), *plugins[1:]],
-            [plugins[0], plugins[1].replace("enabled=false", "enabled=true"), *plugins[2:]],
-        ):
+        extra = "https://example.invalid/extra.plugin,pin=false,enabled=true"
+        for change in (plugins[1:], [*plugins, extra], [p.replace("policy=TikTok", "policy=DIRECT") for p in plugins]):
             with self.assertRaises(SystemExit):
                 checks.check_loon_plugins(name, change)
+        invalid_flags = (
+            "enabled=true",
+            "pin=false",
+            "pin=true,enabled=true",
+            "pin=false,enabled=false",
+            "pin=true,pin=false,enabled=true",
+            "pin=false,enabled=true,enabled=true",
+        )
+        for index, plugin in enumerate(plugins):
+            for flags in invalid_flags:
+                changed = plugins.copy()
+                changed[index] = plugin.replace("pin=false,enabled=true", flags)
+                with self.subTest(plugin=index, flags=flags), self.assertRaises(SystemExit):
+                    checks.check_loon_plugins(name, changed)
 
     def test_bad_yaml_does_not_print_input(self):
         with TemporaryDirectory() as folder:

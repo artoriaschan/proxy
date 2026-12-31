@@ -3,7 +3,7 @@
 五份主配置共用可对应的基础设置。Loon 和 BoxProxy 各自配置 DNS 与 WebRTC 防护。代理组、分流顺序、规则源、隧道路由和重写按客户端维护。
 
 - [Quantumult X 配置](quantumultx/quantumult.conf)
-- [Loon 配置](loon/loon.conf) · [导入、隐私设置和验证](loon/README.md) · [预置插件和排错](loon/README.md#可选插件)
+- [Loon 配置](loon/loon.conf) · [导入、隐私设置和验证](loon/README.md) · [预置插件和排错](loon/README.md#预置插件)
 - [Clash 手机配置](clash/clash.yaml) · [导入、分流和内置懒人规则对照](clash/README.md)
 - [BoxProxy / Mihomo 配置](BoxProxy/Mihomo.yaml)
 - [Shadowrocket 配置](shadowrocket/shadowrocket.conf)
@@ -15,7 +15,7 @@ BoxProxy 默认停用节点订阅。要启用，在本机副本中将 `proxy-pro
 - 默认仅使用 IPv4 出站。普通域名默认使用 [阿里公共 DNS](https://alidns.com/) 和 [DNSPod](https://docs.dnspod.cn/notices/mian-fei-ban-dot-dohbu-zai-gong-kai-ipjie-ru-de-gong-gao/) 的 DoH 地址 `https://dns.alidns.com/dns-query`、`https://doh.pub/dns-query`。两份 YAML 还用 IP 形式的 DoH 解析这两个服务的主机名，节点域名也走 DoH。
 - 下表中的域名跳过虚拟 IP。Loon 只将局域网名称交给系统 DNS，其他四份配置还将表中的运营商登录、银行域名交给系统 DNS。系统解析是否加密取决于设备和当前网络。DoH 保护客户端到解析服务之间的传输，解析服务本身仍可看到查询。
 - Quantumult X、Loon、Clash 和 BoxProxy 用 `https://www.gstatic.com/generate_204` 检测节点，超时 3000 毫秒。Loon 的「♻️ 自动测速」每 30 分钟测试全部节点，未匹配流量默认使用延迟最低的节点。两份 YAML 在启用订阅后每天更新节点，按需每 30 分钟测速，使用规则模式、warning 日志、并发 TCP、统一延迟和 Fake IP，记住手选节点与地址映射，禁止局域网接入。Shadowrocket 的测速由客户端管理。
-- Loon 需要 3.5.4 或更高版本。默认双 DoH 直连。命中[境外 DNS 插件](loon/plugins/DNS.plugin)时，Google DoH、AdGuard DoQ 和 Cloudflare DoH3 经「⚡ DNS」并发查询。ENET 订阅下载沿用默认 DNS 并精确直连，节点独立 DNS 见本机订阅示例。导入后需确认插件已加载、开启 DoH 参与分流、关闭查询回落。详见 [Loon DNS 分流](loon/README.md#dns-分流)。
+- Loon 需要 3.5.4 或更高版本。默认双 DoH 直连。命中[境外 DNS 插件](loon/plugins/DNS.plugin)时，Google DoH、AdGuard DoQ 和 Cloudflare DoH3 经「⚡ DNS」并发查询。ENET 订阅下载沿用默认 DNS 并精确直连，节点独立 DNS 见本机订阅示例。11 个[预置插件](loon/README.md#预置插件)均启用并允许更新。导入后需确认插件已加载、开启 DoH 参与分流、关闭查询回落。详见 [Loon DNS 分流](loon/README.md#dns-分流)。
 
 | 真实 IP 例外 | 匹配范围 |
 | --- | --- |
@@ -66,7 +66,7 @@ Loon 的[境外 DNS 插件](loon/README.md#更新境外-dns-插件)由 [GitHub A
 
 使用 `uv add` 和 `uv remove` 增删依赖。手动修改依赖后，运行 `uv lock` 更新锁文件，再用 `uv lock --check` 确认配置与锁文件一致。
 
-修改共同设置时，同步更新受影响的主配置和检查脚本中的预期值。检查会核对 Loon 的新加坡首选项、地区筛选、策略组顺序、自动测速参数、DNS 分流、隐私规则、节点和订阅留空状态、境外 DNS 插件内容及其他可选插件的停用状态，验证 BoxProxy 的 WebRTC 拦截和 DNS 策略、日本网站默认出口与规则顺序，确认节点订阅已注释，并在内存中校验模板。检查不会访问订阅或修改配置。修改 DNS 例外时，同时核对系统解析和虚拟 IP 两处设置。
+修改共同设置时，同步更新受影响的主配置和检查脚本中的预期值。检查会核对 Loon 的新加坡首选项、地区筛选、策略组顺序、自动测速参数、DNS 分流、隐私规则、节点和订阅留空状态、境外 DNS 插件内容及全部 11 个插件的启用和版本锁定设置，验证 BoxProxy 的 WebRTC 拦截和 DNS 策略、日本网站默认出口与规则顺序，确认节点订阅已注释，并在内存中校验模板。检查不会访问订阅或修改配置。修改 DNS 例外时，同时核对系统解析和虚拟 IP 两处设置。
 
 导入本机副本后，检查局域网设备名称、运营商一键登录、银行登录和普通网站解析。排查时先确认客户端选用的是文件内的 DNS 和规则，避免全局覆写改变实际行为。
 

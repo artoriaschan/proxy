@@ -366,9 +366,10 @@ def check_loon_rules(file, sections):
 
 
 def check_loon_plugins(file, lines):
-    check(file, "境外 DNS 插件", lines[:1] == [f"{LOON_PLUGIN_URL},tag=境外 DNS,pin=false,enabled=true"])
-    plugins = [[part.strip() for part in line.split(",")] for line in lines[1:]]
+    plugins = [[part.strip() for part in line.split(",")] for line in lines]
+    check(file, "境外 DNS 插件", plugins and plugins[0][:-2] == [LOON_PLUGIN_URL, "tag=境外 DNS"])
     expected = [
+        "DNS",
         "BlockHTTPDNS",
         "SafeRedirect",
         "bilibili",
@@ -383,8 +384,8 @@ def check_loon_plugins(file, lines):
     names = [Path(url).name for url, *_ in plugins]
     check(file, "预置插件清单", sorted(names) == sorted(f"{name}.plugin" for name in expected))
     for url, *options in plugins:
-        enabled = [opt for opt in options if re.match(r"enabled\s*=", opt, re.IGNORECASE)]
-        check(file, "可选插件默认停用", enabled == ["enabled=false"])
+        flags = [opt for opt in options if re.match(r"(?:pin|enabled)\s*=", opt, re.IGNORECASE)]
+        check(file, "所有插件启用并允许更新", flags == ["pin=false", "enabled=true"])
         if Path(url).name.startswith("TikTok-"):
             policies = [opt for opt in options if re.match(r"policy\s*=", opt, re.IGNORECASE)]
             check(file, "TikTok 插件策略", policies == ["policy=TikTok"])
