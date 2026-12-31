@@ -1,6 +1,6 @@
 # Loon 自用配置
 
-[loon.conf](loon.conf) 参考 [Quantumult X](../quantumultx/quantumult.conf) 的分流方式，共有 29 个策略组，其中 10 个按地区筛选节点。国内服务按规则直连，未匹配流量默认走代理。直连服务仍能看到运营商分配的公网地址。主配置启用了全部 11 个[预置插件](#预置插件)。导入前请检查第三方脚本和地区重写范围。
+[loon.conf](loon.conf) 参考 [Quantumult X](../quantumultx/quantumult.conf) 的分流方式，共有 30 个策略组，其中 10 个按地区筛选节点。国内服务按规则直连，未匹配流量默认走代理。直连服务仍能看到运营商分配的公网地址。主配置启用了全部 11 个[预置插件](#预置插件)。导入前请检查第三方脚本和地区重写范围。
 
 ## 首次使用
 
@@ -19,9 +19,12 @@ Loon 在本机解析域名时，先看 [Host 映射](https://nsloon.app/docs/DNS
 | 查询对象 | 解析服务 | 查询出口 |
 | --- | --- | --- |
 | 普通域名，含未收录的境外域名、ENET 订阅下载主机 | [阿里 DoH](https://alidns.com/) 和 [DNSPod DoH](https://cloud.tencent.com/document/product/302/110786)，HTTPS 443 | DIRECT |
+| [Wi-Fi 认证检测](../README.md#wi-fi-认证检测) | 本地 `[Host]` 指定阿里和 DNSPod 双 DoH，`real-ip` 保留真实地址 | DIRECT |
 | [境外 DNS 插件](plugins/DNS.plugin)命中的域名 | [Google DoH](https://developers.google.com/speed/public-dns/docs/doh/)（TCP 443）、[AdGuard DoQ](https://adguard-dns.io/en/public-dns.html)（UDP 853）、[Cloudflare DoH3](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/)（UDP 443） | ⚡ DNS |
 | 使用模板示例的节点服务器域名 | 阿里 DoH 两个 IP 端点 | DIRECT |
 | 局域网名称，如 `*.local`、`*.lan`、`*.home.arpa` | 系统 DNS | 本地网络 |
+
+认证检测只调整解析，连接仍按原规则分流。请在插件启用时核对本地主机名映射与插件中父域通配映射的实际优先级。认证前网络若尚未开放公共 DoH，仍可能无法打开登录页。
 
 ### 选择 DNS 出口
 
@@ -39,11 +42,13 @@ ENET 订阅主机沿用默认解析，进入 Loon 分流的连接按精确 `DOMA
 
 ### 更新境外 DNS 插件
 
-[生成器](../scripts/generate_loon_dns.py)从 [loon.conf](loon.conf) 读取 19 份已启用的境外远程规则及本地明确交给代理组的域名。排除远程拦截、直连、国内哔哩哔哩规则以及 DNS 端点。输出只有 `[Host]`，无需脚本或证书。原始清单链接保存在[插件](plugins/DNS.plugin)头部，来源包括 [fmz200](https://github.com/fmz200/wool_scripts)、[blackmatrix7](https://github.com/blackmatrix7/ios_rule_script)、[ddgksf2013](https://github.com/ddgksf2013/Filter) 和 [ConnersHua](https://github.com/ConnersHua/RuleGo)。
+[生成器](../scripts/generate_loon_dns.py)从 [loon.conf](loon.conf) 读取 19 份已启用的境外远程规则及本地明确交给代理组的域名。排除远程拦截、直连、国内哔哩哔哩规则以及 DNS 端点。Loon 插件输出只有 `[Host]`，无需脚本或证书。原始清单链接保存在[插件](plugins/DNS.plugin)头部，来源包括 [fmz200](https://github.com/fmz200/wool_scripts)、[blackmatrix7](https://github.com/blackmatrix7/ios_rule_script)、[ddgksf2013](https://github.com/ddgksf2013/Filter) 和 [ConnersHua](https://github.com/ConnersHua/RuleGo)。
 
 - 精确域名只匹配自身。后缀生成根域名和通配子域名，合并被父后缀覆盖的条目。品牌顶级域 `.youtube` 只生成 `*.youtube`。Apple 域名来自配套的 `Apple_Domain.list`。
+- 生成器过滤与四个 Wi-Fi 检测主机同名的条目，以及 `msftconnecttest.com`、`msftncsi.com` 两个根域及其所有子域的条目。保留 `*.apple.com`、`*.gstatic.com`、`*.android.com` 等父域通配映射，其他主机继续使用境外 DNS。
+- 生成器跳过指向「🛑 WebRTC」的 `stun.l.google.com` 精确连接规则，保留来自 Google 清单的 `*.google.com` 映射，该主机仍可命中境外 DNS。核对插件时请分别检查域名解析和连接规则。
 - 忽略关键词、应用标识、IP、ASN 和组合条件。这些规则仍参与业务分流。境外清单优先于末尾的国内清单，包含部分 `.cn` 域名。插件未命中或未加载时，普通查询会交给国内双 DoH。切换业务策略组不会重新生成映射。
-- [GitHub Actions](../.github/workflows/update-loon-dns.yml) 在 `master` 每天按北京时间 04:17 计划运行，也可手动触发。生成并通过离线检查和测试后，仅提交有变化的 `loon/plugins/DNS.plugin`。远程文件发布后，Loon 仍需成功更新插件；业务清单与插件可能短暂不同步。
+- [GitHub Actions](../.github/workflows/update-loon-dns.yml) 在 `master` 每天按北京时间 04:17 计划运行，也可手动触发。同一次生成还更新 [Mihomo 域名集](../rules/foreign-dns.yaml)、Quantumult X 和 Shadowrocket 主配置中的[境外 DNS 映射](../README.md#同步境外-dns)。通过离线检查和测试后只提交这四个目标文件中的变化。Loon 仍需成功更新插件，业务清单与插件可能短暂不同步。
 
 在仓库根目录手动刷新时，第一条命令会联网获取公开规则。
 
@@ -52,6 +57,8 @@ uv run --locked scripts/generate_loon_dns.py
 uv run --locked --offline scripts/check_configs.py
 uv run --locked --offline python -m unittest discover -s scripts/tests
 ```
+
+只需将已校验的本地插件同步到其他客户端时，运行 `uv run --locked --offline scripts/generate_loon_dns.py --from-plugin`。该命令不会修改 Loon 配置或刷新插件。
 
 下载失败、格式异常、映射与受保护域名冲突、映射数超出 5,000 至 15,000 或比上版减少超过 10% 时保留旧文件。检查报错来源、清单变更和域名覆盖后重新生成。若主动调整规则源数量，也要更新检查和测试中的来源预期。
 
@@ -62,7 +69,7 @@ uv run --locked --offline python -m unittest discover -s scripts/tests
 | DNS | 接管进入 Loon 的 UDP 53，拒绝 TCP 53。853 端口只为指定的 AdGuard 域名和两个 IPv4 地址放行 UDP/QUIC，其他 853 连接仍拒绝。另拦截几个常用 HTTPDNS 域名。应用自带的 HTTPS 解析或自定义端口仍可能绕过这些限制。[通用配置](https://nsloon.app/docs/General/) |
 | 本地解析 | 仅局域网名称显式使用系统 DNS。运营商登录和银行域名仍使用真实 IP 并直连，解析沿用国内双 DoH。若某个登录服务依赖运营商 DNS，可能无法登录。 |
 | 代理解析 | IP 规则使用 [no-resolve](https://nsloon.app/docs/Rule/ip_rule/)，避免为匹配网段额外解析域名。代理节点代为解析目标域名时，其上游 DNS 由服务商决定。应用自带 DNS 和订阅下发的映射也可能改变实际结果。 |
-| WebRTC | `disable-stun` 禁止 UDP STUN，首条[协议规则](https://nsloon.app/docs/Rule/protocol_rule/)拒绝可识别的 STUN。节点不支持 UDP 时拒绝转发。这些限制也会影响国内应用，可能导致实时通话或 P2P 连接失败。浏览器仍可能暴露其他网络接口的地址。[WebRTC 地址处理标准](https://www.rfc-editor.org/rfc/rfc8828.html#section-3) |
+| WebRTC | `disable-stun = false` 关闭全局 STUN 拦截。`[Rule]` 将精确主机 `stun.l.google.com` 交给「🛑 WebRTC」。另用三条 [AND 规则](https://nsloon.app/docs/Rule/logic_rule/)匹配目的端口 3478、5349、19302 且[协议](https://nsloon.app/docs/Rule/protocol_rule/)为 UDP、STUN 或 QUIC 的连接，交给同一组。节点不支持 UDP 时仍拒绝转发。通话和 P2P 可能受影响，其他地址或端口的 STUN 仍可能暴露公网地址。[WebRTC 地址处理标准](https://www.rfc-editor.org/rfc/rfc8828.html#section-3) |
 | 隧道和 IPv6 | 不显式绕过私网或 Apple 网段。私网按规则直连，`17.0.0.0/8` 交给 Apple 组。`ipv6-vif = always` 配合 `ip-mode = v4-only`，让进入隧道的 IPv6 连接被拒绝。系统未交给隧道的流量和 VPN 断开期间的流量不受文件保护。[Apple 路由说明](https://developer.apple.com/documentation/networkextension/routing-your-vpn-network-traffic) |
 
 ## 选线和分流
@@ -73,15 +80,16 @@ uv run --locked --offline python -m unittest discover -s scripts/tests
 | 🤖 AI | 🇸🇬 新加坡。可独立切换到北美、日本、韩国、台湾，或跟随「全局代理」 |
 | Apple、GitHub、Google、TikTok、Twitch、X 等 | 默认跟随「全局代理」，各组均可单独切换 |
 | 哔哩哔哩、港台番剧、DMM | 分别为直连、香港、日本。港台番剧包括巴哈姆特和哔哩哔哩国际版 |
+| 🛑 WebRTC | `REJECT`。需要通话时可选「全局代理」或 `DIRECT`，直连可能暴露本机公网地址 |
 | ⚡ DNS | ♻️ 自动测速，也可手选一个节点。控制命中境外解析服务域名或 IP 规则的流量 |
 | ♻️ 自动测速 | 通过 [url-test](https://nsloon.app/docs/Policy/policygroup/) 每 30 分钟测试全部节点，选择延迟最低的节点，切换容差为 0 毫秒 |
 | 🕹️ 终极清单 | 未匹配流量默认走「♻️ 自动测速」，也可手动切换到「全局代理」 |
 
-「全局代理」是规则模式下的策略组名，选它不会改变 App 的运行模式。策略组列表末尾依次为「⚡ DNS」、「♻️ 自动测速」和「🕹️ 终极清单」。测速会通过各节点向 `https://www.gstatic.com/generate_204` 发起请求。延迟接近时，自动选中的节点可能频繁变化。
+「全局代理」是规则模式下的策略组名，选它不会改变 App 的运行模式。策略组列表末尾依次为「🛑 WebRTC」、「⚡ DNS」、「♻️ 自动测速」和「🕹️ 终极清单」。测速会通过各节点向 `https://www.gstatic.com/generate_204` 发起请求。延迟接近时，自动选中的节点可能频繁变化。
 
 「🌐 其他地区」合并了原南美、澳大利亚和亚洲其他三组，按名称筛选阿根廷、巴西、澳大利亚、新西兰、印度和孟加拉国的节点。其余未匹配地区的节点仍可从「全局代理」的全部节点中选择。
 
-「⚡ DNS」使用内置图标 `bolt.fill`。「全局代理」和「🌐 其他地区」的 `img-url` 分别使用内置图标名 `externaldrive.connected.to.line.below.fill` 和 `globe.asia.australia.fill`。其余策略组使用远程 PNG 图标。X 组使用 [X 标志](https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/X.png)，「💻 国外社交」保留蓝鸟图标。
+「⚡ DNS」使用内置图标 `bolt.fill`。「全局代理」和「🌐 其他地区」的 `img-url` 分别使用内置图标名 `externaldrive.connected.to.line.below.fill` 和 `globe.asia.australia.fill`。「🛑 WebRTC」未指定图标，其余策略组使用远程 PNG 图标。X 组使用 [X 标志](https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/X.png)，「💻 国外社交」保留蓝鸟图标。
 
 [Loon 匹配规则](https://nsloon.app/docs/Rule/)时，本地规则优先于插件和订阅，域名规则先于 IP 规则。远程清单先拦截追踪和广告，接着匹配应用和公共代理名单，最后匹配微信、[国内域名](https://github.com/Loyalsoldier/surge-rules)和[国内 IPv4](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Loon/ChinaIPs/README.md)。不再用 Unbreak 把部分 Google 及统计服务提前直连，也不再按 ChinaMax 的宽泛关键词判定直连。远程名单会变化，敏感服务应核对实际命中的策略。
 
@@ -100,8 +108,10 @@ uv run --locked --offline python -m unittest discover -s scripts/tests
 分别在 Wi-Fi、蜂窝网络以及切换网络后复查。以下外部测试会向测试方暴露连接地址和测试结果，不要公开含真实 IP 或订阅的截图。
 
 1. 分别检查 DNS 与连接策略。缓存未命中时，核对 `www.baidu.com` 是否走直连双 DoH，`api.x.com` 和 `pbs.twimg.com` 是否命中境外 DNS，网站连接是否分别走 DIRECT 和 X。DoH3 或 DoQ 连续超时时，在「⚡ DNS」手选支持 UDP 的节点复查。若所有节点都无法测速，先检查[节点解析](#节点解析)。更新订阅时分别核对订阅主机的默认 DNS 和直连规则。只有策略模拟结果时，无法确定实际请求经过的出口。
-2. 用 [BrowserLeaks](https://browserleaks.com/ip) 对比网页出口、WebRTC 公网候选地址和 IPv6。若出现本机运营商分配的公网 IPv4 或 IPv6，暂停敏感访问。仅出现私网地址或没有候选地址都不足以证明其他流量安全。
-3. 用 [DNS Leak Test](https://www.dnsleaktest.com/) 的扩展测试查看[递归解析器](https://www.dnsleaktest.com/what-is-the-difference.html)。未匹配插件的测试域名会使用国内双 DoH。若结果异常，检查插件更新、查询回落、浏览器安全 DNS、订阅映射和应用内置 DNS。解析器的地区、数量或 IP 与代理不同，单凭这一点无法判断泄漏，也无法证明查询是否走了代理。
+2. 在需认证的 Wi-Fi 上检查登录页。对比 `connectivitycheck.gstatic.com` 和 `www.gstatic.com` 的实际查询，前者应使用直连双 DoH，后者应走境外 DNS。
+3. 对照 [STUN 验证示例](../README.md#五份配置的-stun-规则)。默认情况下，`stun.l.google.com` 的 TCP 443 和 `stun1.l.google.com` 的 UDP 19302 应命中「🛑 WebRTC」并被拒绝。后者的普通 TCP 19302 和 UDP 443 应继续分流。切换组后复查实际出口及语音、视频通话。
+4. 用 [BrowserLeaks](https://browserleaks.com/ip) 对比网页出口、WebRTC 公网候选地址和 IPv6。若出现本机运营商分配的公网 IPv4 或 IPv6，暂停敏感访问。仅出现私网地址或没有候选地址都不足以证明其他流量安全。
+5. 用 [DNS Leak Test](https://www.dnsleaktest.com/) 的扩展测试查看[递归解析器](https://www.dnsleaktest.com/what-is-the-difference.html)。未匹配插件的测试域名会使用国内双 DoH。若结果异常，检查插件更新、查询回落、浏览器安全 DNS、订阅映射和应用内置 DNS。解析器的地区、数量或 IP 与代理不同，单凭这一点无法判断泄漏，也无法证明查询是否走了代理。
 
 ## 预置插件
 
@@ -138,5 +148,5 @@ uv run --locked --offline python -m unittest discover -s scripts/tests
 
 - 「全局代理」和「🤖 AI」的首选项、10 个地区组和「🌐 其他地区」的筛选范围。
 - 策略组选项及排列顺序、全部节点入口、自动测速参数、X 与全局代理分流、终极清单的默认出口。
-- 「⚡ DNS」的顺序和选项、默认双 DoH 与境外三路解析、插件来源及域名覆盖、ENET 订阅主机沿用默认 DNS 并精确直连、STUN 和端口拦截顺序、UDP 回落及 IP 规则。
+- 「⚡ DNS」的顺序和选项、默认双 DoH 与境外三路解析、插件来源及域名覆盖、ENET 订阅主机沿用默认 DNS 并精确直连、Wi-Fi 认证域名的解析和真实 IP 例外、「🛑 WebRTC」选项与主机及端口规则、DNS 拦截顺序、UDP 回落及 IP 规则。
 - 本地节点和订阅是否留空、11 个插件是否齐全且均为 `pin=false,enabled=true`、TikTok 插件的策略。

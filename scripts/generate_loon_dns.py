@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --locked
-"""从 Loon 的公开境外分流规则生成纯 Host 插件。只有运行入口会联网。"""
+"""从 Loon 的公开分流规则同步各端 DNS。--from-plugin 只读取本地插件。"""
 
+import argparse
+import fcntl
 import os
 import re
 import sys
@@ -12,9 +14,10 @@ from pathlib import Path
 from urllib.request import urlopen
 
 if __package__:
-    from . import check_configs as config
+    from . import check_configs as config, dns_outputs
 else:
     import check_configs as config
+    import dns_outputs
 
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -98,42 +101,96 @@ def build(sections, fetch):
             exact.update(domains)
             suffixes.update(zones)
     lines = config.dns_plugin_header(urls)
-    lines.extend(f"{key} = {config.LOON_SERVER}" for key in mappings(exact, suffixes))
+    # 保留父域通配符，但不让上游的同名条目覆盖本地 Wi-Fi 认证映射。
+    lines.extend(f"{key} = {config.LOON_SERVER}" for key in mappings(exact, suffixes) if not config.wifi_domain(key))
     return "\n".join(lines) + "\n"
 
 
-def update(template, output, fetch=download):
-    original = template.read_bytes()
-    previous = output.read_bytes() if output.exists() else None
-    sections = config.parse_sections(original.decode("utf-8"))
-    plugin = build(sections, fetch)
-    count = config.check_loon_dns_plugin(sections, plugin)
-    if previous and count < previous.count(b" = server:") * 0.9:
-        raise ValueError("映射数量减少超过 10%，请检查上游规则")
+def snapshot(path):
+    if path.is_symlink():
+        raise ValueError("目标不能是符号链接")
+    return path.read_bytes() if path.exists() else None
 
-    data = plugin.encode("utf-8")
-    if previous == data:
-        return count, False
-    output.parent.mkdir(parents=True, exist_ok=True)
-    handle = tempfile.NamedTemporaryFile(dir=output.parent, delete=False)
+
+def replace_file(path, expected, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     temp = Path(handle.name)
     try:
         with handle:
-            handle.write(data)
-        temp.chmod(0o644)
-        current = output.read_bytes() if output.exists() else None
-        if template.read_bytes() != original or current != previous:
-            raise ValueError("生成期间模板或插件被修改，请重新生成")
-        os.replace(temp, output)
+            handle.write(content)
+        temp.chmod(0o644 if expected is None else path.stat().st_mode & 0o777)
+        if snapshot(path) != expected:
+            raise ValueError("生成期间文件被修改，请重新生成")
+        os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
-    return count, True
+
+
+def publish(before, updates):
+    """按快照提交，失败时仅回退仍为本次输出的文件。"""
+    if any(snapshot(path) != previous for path, previous in before.items()):
+        raise ValueError("生成期间文件被修改，请重新生成")
+    written = []
+    try:
+        for path, data in updates.items():
+            if data != before[path]:
+                replace_file(path, before[path], data)
+                written.append(path)
+        for path, previous in before.items():
+            if snapshot(path) != updates.get(path, previous):
+                raise ValueError("生成期间文件被修改，请重新生成")
+    except BaseException:
+        failed = False
+        for path in reversed(written):
+            try:
+                if snapshot(path) != updates[path]:
+                    continue
+                if before[path] is None:
+                    path.unlink()
+                else:
+                    replace_file(path, updates[path], before[path])
+            except (OSError, ValueError):
+                failed = True
+        if failed:
+            raise ValueError("回滚未完成，请核对 DNS 文件") from None
+        raise
+    return bool(written)
+
+
+def update(root, fetch=download, *, from_plugin=False):
+    template = root / "loon/loon.conf"
+    output = root / config.LOON_PLUGIN
+    rules = root / dns_outputs.RULES
+    with template.open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        paths = [template, output, rules, *(root / key for key in dns_outputs.INLINE)]
+        before = {path: snapshot(path) for path in paths}
+        sections = config.parse_sections(before[template].decode("utf-8"))
+        previous = before[output] or b""
+        plugin = previous.decode("utf-8") if from_plugin else build(sections, fetch)
+        count = config.check_loon_dns_plugin(sections, plugin)
+        if count < previous.count(b" = server:") * 0.9:
+            raise ValueError("映射数量减少超过 10%，请检查上游规则")
+
+        keys = dns_outputs.host_keys(plugin)
+        updates = {output: plugin.encode("utf-8"), rules: dns_outputs.mihomo_rules(keys).encode("utf-8")}
+        for file in dns_outputs.INLINE:
+            path = root / file
+            if before[path] is None:
+                raise ValueError(f"缺少 {file}")
+            text = before[path].decode("utf-8")
+            updates[path] = dns_outputs.inline_config(file, text, keys).encode("utf-8")
+        return count, publish(before, updates)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--from-plugin", action="store_true", help="仅从已校验的本地插件生成其他客户端的 DNS 规则")
+    args = parser.parse_args()
     try:
-        count, changed = update(config.ROOT / "loon/loon.conf", config.ROOT / config.LOON_PLUGIN)
+        count, changed = update(config.ROOT, from_plugin=args.from_plugin)
     except (OSError, ValueError, KeyError) as error:
         detail = str(error) if type(error) is ValueError else type(error).__name__
-        sys.exit(f"未更新 DNS 插件，{detail}。")
-    print(f"已检查 19 份境外规则，{count} 条 DNS 映射，{'插件已更新' if changed else '无需修改'}。")
+        sys.exit(f"DNS 同步失败，{detail}。")
+    print(f"已检查 {count} 条 Loon DNS 映射，{'已同步到各端' if changed else '无需修改'}。")

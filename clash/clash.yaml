@@ -26,22 +26,28 @@ proxy-providers:
       interval: 1800
       timeout: 3000
 
-# 系统解析例外同时绕过 Fake IP。隧道和监听端口由 App 管理。
+# 固定加密 DNS 端点，避免境外解析依赖代理出口所在的域名集。
+hosts:
+  dns.alidns.com: [223.5.5.5, 223.6.6.6]
+  dns.google: [8.8.8.8, 8.8.4.4]
+  unfiltered.adguard-dns.com: [94.140.14.140, 94.140.14.141]
+  cloudflare-dns.com: [1.1.1.1, 1.0.0.1]
+
+# 跳过 Fake IP 的域名中，只有局域网名称交给系统解析。隧道和监听由 App 管理。
 dns:
   enable: true
   ipv6: false
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  # 通过 IP 形式的 DoH 解析下方两个 DNS 服务的主机名。
+  # 用 IP 形式的 DoH 引导解析未固定地址的 DNS 服务。
   default-nameserver:
     - https://223.5.5.5/dns-query
     - https://223.6.6.6/dns-query
-  nameserver:
+  # 默认与节点 DNS 均直连。境外清单命中时，使用独立的 ⚡ DNS 出口。
+  nameserver: &DirectDoH
     - https://dns.alidns.com/dns-query
     - https://doh.pub/dns-query
-  proxy-server-nameserver:
-    - https://dns.alidns.com/dns-query
-    - https://doh.pub/dns-query
+  proxy-server-nameserver: *DirectDoH
   fake-ip-filter:
     - '+.local'
     - '+.lan'
@@ -54,24 +60,56 @@ dns:
     - 'id6.me'
     - '*.pingan.com.cn'
     - '*.cmbchina.com'
+    # Wi-Fi 认证和联网检查使用真实地址。
+    - 'captive.apple.com'
+    - 'connectivitycheck.gstatic.com'
+    - 'connectivitycheck.android.com'
+    - 'detectportal.firefox.com'
+    - '+.msftconnecttest.com'
+    - '+.msftncsi.com'
+    # STUN 使用真实地址，连接按下方规则处理。
+    - '+.stun.playstation.net'
+    - 'stun.l.google.com'
+    - 'stun1.l.google.com'
+    - 'stun2.l.google.com'
+    - 'stun3.l.google.com'
+    - 'stun4.l.google.com'
+    - '+.stun.*.*'
+    - '+.stun.*.*.*'
+    - '+.stun.*.*.*.*'
   nameserver-policy:
     '+.local,+.lan,+.home.arpa,localhost': system
-    '*.10099.com.cn,*.cmpassport.com,*.jegotrip.com.cn,*.icitymobile.mobi,id6.me,*.pingan.com.cn,*.cmbchina.com': system
+    '*.10099.com.cn,*.cmpassport.com,*.jegotrip.com.cn,*.icitymobile.mobi,id6.me,*.pingan.com.cn,*.cmbchina.com': *DirectDoH
+    # 探测域名优先于境外 DNS 清单和 gstatic 通配规则。
+    'captive.apple.com,connectivitycheck.gstatic.com,connectivitycheck.android.com': *DirectDoH
+    'detectportal.firefox.com,+.msftconnecttest.com,+.msftncsi.com': *DirectDoH
+    'www.5bx6h.net': *DirectDoH
+    # 下载远程清单时先解析资源主机，避免其自身依赖尚未加载的节点。
+    'raw.githubusercontent.com': *DirectDoH
+    # 首次下载规则集前也保留常用境外服务的分流。
+    '+.chatgpt.com,+.openai.com,+.claude.ai,+.anthropic.com': &ForeignDNS
+      - 'https://dns.google/dns-query#⚡ DNS'
+      - 'quic://unfiltered.adguard-dns.com:853#⚡ DNS'
+      - 'https://cloudflare-dns.com/dns-query#⚡ DNS&h3=true'
+    '+.github.com,+.githubcopilot.com,+.githubusercontent.com': *ForeignDNS
+    '+.google.com,+.googleapis.com,+.gstatic.com,+.youtube.com': *ForeignDNS
+    '+.x.com,+.twitter.com,+.twimg.com': *ForeignDNS
+    'rule-set:境外DNS': *ForeignDNS
+
+proxies:
+  - {name: 内部DNS, type: dns}
 
 proxy-groups:
-  # ── 代理节点 · 总出口与选线 ──────────────────────────
-  # 全球加速默认使用 PROXY 手选节点，终极清单接收未命中的流量并默认跟随全球加速。
-  - name: 🚀 全球加速
+  # 全局和 AI 各自首选新加坡。未匹配流量及境外 DNS 独立选线。
+  - name: 全局代理
     type: select
-    proxies: [PROXY, 🐚 Snell, ♻️ 自动选择, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, 🇸🇬 东南亚, 🌏 亚洲其他, 🇦🇺 澳大利亚, 🇦🇷 南美]
-  - name: 🕹️ 终极清单
-    type: select
-    proxies: [🚀 全球加速, ♻️ 自动选择, PROXY, 🐚 Snell, DIRECT]
+    proxies: [🇸🇬 新加坡, 🇭🇰 香港, 🇨🇳 台湾, 🇲🇴 澳门, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇸🇬 东南亚, 🌐 其他地区, ♻️ 自动测速, PROXY, 🐚 Snell]
 
-  # PROXY 列出全部订阅节点。只想使用 Snell 时，在全球加速中改选「🐚 Snell」。
+  # PROXY 列出全部订阅节点。只想使用 Snell 时，在全局代理中改选「🐚 Snell」。
   - name: PROXY
     type: select
     use: [代理订阅]
+    exclude-type: &InternalTypes 'Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns'
     empty-fallback: REJECT
   # 按 Clash Core 的协议类型排除非 Snell 节点，不依赖节点名称中的关键字。
   - name: 🐚 Snell
@@ -79,157 +117,233 @@ proxy-groups:
     use: [代理订阅]
     exclude-type: 'Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns|Shadowsocks|ShadowsocksR|Socks5|Http|Vmess|Vless|Trojan|Hysteria|Hysteria2|WireGuard|Tuic|Ssh|Mieru|AnyTLS|Sudoku|Masque|TrustTunnel|ShadowQuic|OpenVPN|Tailscale|ZeroTier|EasyTier|GostRelay'
     empty-fallback: REJECT
-  # 在全部订阅节点中按需测速，每 30 分钟检查一次，切换容差为 50 毫秒。
-  - name: ♻️ 自动选择
-    type: url-test
-    use: [代理订阅]
-    url: https://www.gstatic.com/generate_204
-    interval: 1800
-    timeout: 3000
-    tolerance: 50
-    lazy: true
-    empty-fallback: REJECT
 
   # ── 具体软件 ──────────────────────────────────────
-  # 每组可独立选线，首次使用时默认选第一项。Apple 和哔哩哔哩默认直连，Twitch 跟随国外视频。
+  # 每组可独立选线，首次使用时默认选第一项。Apple、Twitch 跟随全局代理，哔哩哔哩直连。
   - name: Apple
     type: select
-    proxies: [DIRECT, 🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, DIRECT, PROXY]
   - name: Discord
     type: select
-    proxies: [🚀 全球加速, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: GitHub
     type: select
-    proxies: [🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: Google
     type: select
-    proxies: [🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: Instagram
     type: select
-    proxies: [🚀 全球加速, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: Telegram
     type: select
-    proxies: [🚀 全球加速, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: TikTok
     type: select
-    proxies: [🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 🇭🇰 香港, 🇲🇴 澳门, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇨🇳 台湾, PROXY]
   - name: Twitch
     type: select
-    proxies: [🎬 国外视频, 🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 🎬 国外视频, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: X
     type: select
-    proxies: [🚀 全球加速, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: Spotify音乐
     type: select
-    proxies: [🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
-  # ChatGPT、Claude、Gemini 和 Copilot 共用这个出口，默认走北美。
+    proxies: [全局代理, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  # ChatGPT、Claude、Gemini 等默认走新加坡。
   - name: 🤖 AI
     type: select
-    proxies: [🇺🇸 北美, 🇸🇬 新加坡, 🇯🇵 日本, 🇰🇷 韩国, 🇨🇳 台湾, 🐚 Snell, PROXY]
+    proxies: [🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇨🇳 台湾, 全局代理, 🐚 Snell, PROXY]
   - name: 哔哩哔哩
     type: select
     proxies: [DIRECT, 🇭🇰 香港, 🇲🇴 澳门, 🇨🇳 台湾]
 
   # ── 分类 ──────────────────────────────────────────
-  # 国外视频和国外社交默认跟随全球加速。港台番剧包含巴哈姆特和 Bilibili 国际站，默认走香港。
+  # 国外视频和国外社交默认跟随全局代理。港台番剧包含巴哈姆特和 Bilibili 国际站，默认走香港。
   - name: 🎬 国外视频
     type: select
-    proxies: [🚀 全球加速, 🇭🇰 香港, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 🇭🇰 香港, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: 💻 国外社交
     type: select
-    proxies: [🚀 全球加速, 🇭🇰 香港, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+    proxies: [全局代理, 🇭🇰 香港, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
   - name: 📺 港台番剧
     type: select
-    proxies: [🇭🇰 香港, 🇨🇳 台湾, PROXY]
+    proxies: [🇭🇰 香港, 🇨🇳 台湾, 全局代理, PROXY]
 
   # ── 代理节点 · 地区选线 ────────────────────────────
   # 按节点名称中的地区名、代码或旗帜筛选，再手动选线。无匹配节点时使用 REJECT，避免意外直连。
   - name: 🇭🇰 香港
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(香港|Hong[ -]?Kong|🇭🇰|(?:^|[^a-z])HK(?:[^a-z]|$))'
     empty-fallback: REJECT
   - name: 🇸🇬 新加坡
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(新加坡|狮城|獅城|Singapore|🇸🇬|(?:^|[^a-z])(?:SG)(?:[^a-z]|$))'
     empty-fallback: REJECT
   - name: 🇨🇳 台湾
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(台湾|台灣|臺灣|台北|Taiwan|🇹🇼|(?:^|[^a-z])(?:TW)(?:[^a-z]|$))'
     empty-fallback: REJECT
   - name: 🇲🇴 澳门
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(澳门|澳門|Macau|Macao|🇲🇴|(?:^|[^a-z])(?:MO)(?:[^a-z]|$))'
     empty-fallback: REJECT
   - name: 🇺🇸 北美
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(美国|美國|北美|加拿大|墨西哥|United States|Canada|Mexico|🇺🇸|🇨🇦|🇲🇽|(?:^|[^a-z])(?:US|USA|CA|MX)(?:[^a-z]|$))'
     empty-fallback: REJECT
   - name: 🇯🇵 日本
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(日本|东京|東京|大阪|Japan|🇯🇵|(?:^|[^a-z])(?:JP)(?:[^a-z]|$))'
     empty-fallback: REJECT
   - name: 🇰🇷 韩国
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(韩国|韓國|南韩|南韓|首尔|首爾|Korea|🇰🇷|(?:^|[^a-z])(?:KR)(?:[^a-z]|$))'
     empty-fallback: REJECT
   - name: 🇪🇺 欧洲
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(欧洲|歐洲|欧盟|德国|英国|瑞典|土耳其|法国|荷兰|意大利|芬兰|西班牙|瑞士|爱尔兰|波兰|Germany|France|United Kingdom|Sweden|Turkey|Netherlands|🇪🇺|🇬🇧|🇩🇪|🇫🇷|🇸🇪|🇹🇷|🇳🇱|(?:^|[^a-z])(?:EU|DE|UK|GB|SE|TR|FR|NL|IT|FI|ES|CH|IE|PL)(?:[^a-z]|$))'
     empty-fallback: REJECT
   - name: 🇸🇬 东南亚
     type: select
     use: [代理订阅]
+    exclude-type: *InternalTypes
     filter: '(?i)(东南亚|馬來西亞|马来西亚|泰国|越南|印度尼西亚|印尼|菲律宾|文莱|柬埔寨|老挝|缅甸|东帝汶|Malaysia|Thailand|Vietnam|Indonesia|Philippines|🇲🇾|🇹🇭|🇻🇳|🇮🇩|🇵🇭|(?:^|[^a-z])(?:MY|TH|VN|ID|PH)(?:[^a-z]|$))'
     empty-fallback: REJECT
-  - name: 🌏 亚洲其他
+  - name: 🌐 其他地区
     type: select
     use: [代理订阅]
-    filter: '(?i)(印度(?!尼西亚|尼西亞)|孟加拉国|India|Bangladesh|🇮🇳|🇧🇩|(?:^|[^a-z])(?:IN|BD)(?:[^a-z]|$))'
+    exclude-type: *InternalTypes
+    filter: '(?i)(印度(?!尼西亚|尼西亞)|孟加拉国|India|Bangladesh|🇮🇳|🇧🇩|澳大利亚|澳洲|新西兰|纽西兰|Australia|New Zealand|🇦🇺|🇳🇿|阿根廷|巴西|Argentina|Brazil|🇦🇷|🇧🇷|(?:^|[^a-z])(?:IN|BD|AU|NZ|AR|BR)(?:[^a-z]|$))'
     empty-fallback: REJECT
-  - name: 🇦🇺 澳大利亚
+
+  - name: 🛑 WebRTC
     type: select
-    use: [代理订阅]
-    filter: '(?i)(澳大利亚|澳洲|新西兰|纽西兰|Australia|New Zealand|🇦🇺|🇳🇿|(?:^|[^a-z])(?:AU|NZ)(?:[^a-z]|$))'
-    empty-fallback: REJECT
-  - name: 🇦🇷 南美
+    proxies: [REJECT, 全局代理, DIRECT]
+  - name: ⚡ DNS
     type: select
+    proxies: [♻️ 自动测速, PROXY, 🐚 Snell]
+  # 在全部订阅节点中按需测速，每 30 分钟检查一次，切换容差为 0 毫秒。
+  - name: ♻️ 自动测速
+    type: url-test
     use: [代理订阅]
-    filter: '(?i)(阿根廷|巴西|Argentina|Brazil|🇦🇷|🇧🇷|(?:^|[^a-z])(?:AR|BR)(?:[^a-z]|$))'
+    exclude-type: *InternalTypes
+    url: https://www.gstatic.com/generate_204
+    interval: 1800
+    timeout: 3000
+    tolerance: 0
+    lazy: true
     empty-fallback: REJECT
+
+  - name: 🕹️ 终极清单
+    type: select
+    proxies: [♻️ 自动测速, 全局代理, PROXY, 🐚 Snell, DIRECT]
 
 # 从上到下首次命中生效。GEOSITE 和 GEOIP 使用 Clash 管理的地理数据。
 rules:
-  # 私网优先，即使远程规则尚未下载也保留局域网直连。
+  # 指定 STUN 主机和三个 UDP 端口默认拒绝，可在「🛑 WebRTC」中选全局代理或直连。
+  - DOMAIN,stun.l.google.com,🛑 WebRTC
+  - AND,((NETWORK,UDP),(DST-PORT,3478/5349/19302)),🛑 WebRTC
+
+  # UDP 53 交给内置解析器。拒绝 TCP 53 和指定 DoQ 以外的 853 连接。
+  - AND,((NETWORK,UDP),(DST-PORT,53)),内部DNS
+  - AND,((NETWORK,TCP),(DST-PORT,53)),REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,853),(DOMAIN,unfiltered.adguard-dns.com)),⚡ DNS
+  - AND,((NETWORK,UDP),(DST-PORT,853),(IP-CIDR,94.140.14.140/31,no-resolve)),⚡ DNS
+  - DST-PORT,853,REJECT
+  - DOMAIN,dns.alidns.com,DIRECT
+  - DOMAIN,doh.pub,DIRECT
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - DOMAIN,dns.google,⚡ DNS
+  - DOMAIN,cloudflare-dns.com,⚡ DNS
+  - IP-CIDR,8.8.8.8/32,⚡ DNS,no-resolve
+  - IP-CIDR,8.8.4.4/32,⚡ DNS,no-resolve
+  - IP-CIDR,1.1.1.1/32,⚡ DNS,no-resolve
+  - IP-CIDR,1.0.0.1/32,⚡ DNS,no-resolve
+
+  # 订阅、运营商和银行连接直连，拦截常见应用内 HTTPDNS。
+  - DOMAIN,www.5bx6h.net,DIRECT
+  - DOMAIN,dns.weixin.qq.com,REJECT
+  - DOMAIN,dns.weixin.qq.com.cn,REJECT
+  - DOMAIN,dns.jd.com,REJECT
+  - DOMAIN,dns.weibo.cn,REJECT
+  - DOMAIN,httpdns.alicdn.com,REJECT
+  - DOMAIN,httpdns.bilivideo.com,REJECT
+  - DOMAIN-SUFFIX,10099.com.cn,DIRECT
+  - DOMAIN-SUFFIX,cmpassport.com,DIRECT
+  - DOMAIN-SUFFIX,jegotrip.com.cn,DIRECT
+  - DOMAIN-SUFFIX,icitymobile.mobi,DIRECT
+  - DOMAIN,id6.me,DIRECT
+  - DOMAIN-SUFFIX,pingan.com.cn,DIRECT
+  - DOMAIN-SUFFIX,cmbchina.com,DIRECT
+
+  # 本地例外优先于公共名单，GitHub 关键词也优先于 AI 合集。
+  - DOMAIN,ad.12306.cn,DIRECT
+  - DOMAIN,sdkapp.uve.weibo.com,DIRECT
+  - DOMAIN-KEYWORD,github,GitHub
+  - DOMAIN-SUFFIX,ddgksf2013.top,全局代理
+  - DOMAIN-SUFFIX,cursor.sh,🤖 AI
+  - DOMAIN-SUFFIX,cursor.com,🤖 AI
+  - DOMAIN-SUFFIX,cursor-cdn.com,🤖 AI
+  - DOMAIN-SUFFIX,cursorapi.com,🤖 AI
+  - DOMAIN-SUFFIX,cursorvm.com,🤖 AI
+  - DOMAIN-SUFFIX,dify.ai,🤖 AI
+  - DOMAIN-SUFFIX,manus.im,🤖 AI
+  - DOMAIN-SUFFIX,manuscdn.com,🤖 AI
+  - DOMAIN-SUFFIX,midjourney.com,🤖 AI
+  - DOMAIN-SUFFIX,byteoversea.com,TikTok
+  - DOMAIN-SUFFIX,ibytedtos.com,TikTok
+  - DOMAIN-SUFFIX,ipstatp.com,TikTok
+  - DOMAIN-SUFFIX,muscdn.com,TikTok
+  - DOMAIN-SUFFIX,musical.ly,TikTok
+  - DOMAIN-SUFFIX,tik-tokapi.com,TikTok
+  - DOMAIN-SUFFIX,tiktok.com,TikTok
+  - DOMAIN-SUFFIX,tiktokcdn.com,TikTok
+  - DOMAIN-SUFFIX,tiktokv.com,TikTok
+  - DOMAIN-KEYWORD,-tiktokcdn-com,TikTok
+
+  # 局域网与回环直连。Apple 地址交给 Apple 组。
+  - DOMAIN,localhost,DIRECT
   - DOMAIN-SUFFIX,local,DIRECT
   - DOMAIN-SUFFIX,lan,DIRECT
-  - DOMAIN,localhost,DIRECT
+  - DOMAIN-SUFFIX,home.arpa,DIRECT
   - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,17.0.0.0/8,Apple,no-resolve
   - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
   - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
   - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
   - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
   - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,224.0.0.0/24,DIRECT,no-resolve
+  - IP-CIDR,182.254.116.0/24,DIRECT,no-resolve
   - RULE-SET,private,DIRECT
   - RULE-SET,lancidr,DIRECT,no-resolve
   - GEOIP,LAN,DIRECT,no-resolve
   - RULE-SET,reject,REJECT
 
-  # Apple 默认直连。
+  # 先匹配 AI，再按平台分流，避免 Gemini 被 Google 提前匹配。
+  - DOMAIN,skylineprivacy.ai,🤖 AI
+  - GEOSITE,category-ai-!cn,🤖 AI
   - RULE-SET,icloud,Apple
   - RULE-SET,apple,Apple
   - GEOSITE,apple,Apple
-
-  # 先匹配 AI，再按平台分流，避免 Gemini 和 Copilot 被 Google 或 GitHub 提前匹配。
-  - DOMAIN,skylineprivacy.ai,🤖 AI
-  - GEOSITE,category-ai-!cn,🤖 AI
 
   - RULE-SET,google,Google
   - GEOSITE,youtube,Google
@@ -264,14 +378,26 @@ rules:
   - GEOSITE,viu,🎬 国外视频
   - GEOSITE,discoveryplus,🎬 国外视频
 
-  # custom-tools 白名单顺序，公共代理域名优先于公共直连域名。
-  - RULE-SET,proxy,🚀 全球加速
+  # 公共代理域名优先于公共直连域名。
+  - RULE-SET,proxy,全局代理
   - RULE-SET,direct,DIRECT
   - RULE-SET,cncidr,DIRECT,no-resolve
   - GEOIP,CN,DIRECT,no-resolve
+
+  # 未命中时走全节点自动测速。若兜底出口不支持 UDP，显式拒绝。
+  - NETWORK,UDP,🕹️ 终极清单
+  - NETWORK,UDP,REJECT
   - MATCH,🕹️ 终极清单
 
 rule-providers:
+  境外DNS:
+    type: http
+    behavior: domain
+    format: yaml
+    path: ./rules/clash/foreign-dns.yaml
+    url: "https://raw.githubusercontent.com/artoriaschan/proxy/master/rules/foreign-dns.yaml"
+    proxy: DIRECT
+    interval: 86400
   # Loyalsoldier 的 10 个网络规则集由客户端每天直连更新。
   private:
     type: http

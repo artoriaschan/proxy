@@ -82,8 +82,14 @@ tun:
   auto-detect-interface: true
   endpoint-independent-nat: true
 
-# WebRTC 和 STUN 跳过 Fake IP，交给下方 DNS 策略拒绝。
-# 系统解析例外、国内域名、过滤名单和 GoogleFCM 返回真实地址。
+# 固定加密 DNS 端点，避免境外解析依赖代理出口所在的域名集。
+hosts:
+  dns.alidns.com: [223.5.5.5, 223.6.6.6]
+  dns.google: [8.8.8.8, 8.8.4.4]
+  unfiltered.adguard-dns.com: [94.140.14.140, 94.140.14.141]
+  cloudflare-dns.com: [1.1.1.1, 1.0.0.1]
+
+# 局域网、运营商、银行、国内域名、过滤名单和 GoogleFCM 返回真实地址。
 dns:
   enable: true
   ipv6: false
@@ -92,17 +98,15 @@ dns:
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-range6: fdfe:dcba:9876::1/64
-  # 通过 IP 形式的 DoH 解析下方两个 DNS 服务的主机名。
+  # 用 IP 形式的 DoH 引导解析未固定地址的 DNS 服务。
   default-nameserver:
     - https://223.5.5.5/dns-query
     - https://223.6.6.6/dns-query
-  # 保留独立的 DNS 出口。节点域名和直连流量通过同一组 DoH 直接解析。
-  nameserver:
-    - 'https://dns.alidns.com/dns-query#🔗 DNS连接'
-    - 'https://doh.pub/dns-query#🔗 DNS连接'
-  proxy-server-nameserver: &DirectDoH
+  # 默认与节点 DNS 均直连。境外清单命中时，使用独立的 🔗 DNS连接 出口。
+  nameserver: &DirectDoH
     - https://dns.alidns.com/dns-query
     - https://doh.pub/dns-query
+  proxy-server-nameserver: *DirectDoH
   direct-nameserver: *DirectDoH
   direct-nameserver-follow-policy: true
   fake-ip-filter:
@@ -117,18 +121,46 @@ dns:
     - 'id6.me'
     - '*.pingan.com.cn'
     - '*.cmbchina.com'
-    - 'rule-set:STUN_域'
-    - 'rule-set:WebRTC_域'
+    # Wi-Fi 认证和联网检查使用真实地址。
+    - 'captive.apple.com'
+    - 'connectivitycheck.gstatic.com'
+    - 'connectivitycheck.android.com'
+    - 'detectportal.firefox.com'
+    - '+.msftconnecttest.com'
+    - '+.msftncsi.com'
+    # STUN 使用真实地址，连接按下方规则处理。
+    - '+.stun.playstation.net'
+    - 'stun.l.google.com'
+    - 'stun1.l.google.com'
+    - 'stun2.l.google.com'
+    - 'stun3.l.google.com'
+    - 'stun4.l.google.com'
+    - '+.stun.*.*'
+    - '+.stun.*.*.*'
+    - '+.stun.*.*.*.*'
     - 'rule-set:CN_域'
     - 'rule-set:Fake-IP-Filter'
     - 'rule-set:GoogleFCM_域'
   nameserver-policy:
     '+.local,+.lan,+.home.arpa,localhost': system
-    '*.10099.com.cn,*.cmpassport.com,*.jegotrip.com.cn,*.icitymobile.mobi,id6.me,*.pingan.com.cn,*.cmbchina.com': system
-    "RULE-SET:STUN_域,WebRTC_域":
-      - rcode://name_error
+    '*.10099.com.cn,*.cmpassport.com,*.jegotrip.com.cn,*.icitymobile.mobi,id6.me,*.pingan.com.cn,*.cmbchina.com': *DirectDoH
+    # 探测域名优先于境外 DNS 清单和 gstatic 通配规则。
+    'captive.apple.com,connectivitycheck.gstatic.com,connectivitycheck.android.com': *DirectDoH
+    'detectportal.firefox.com,+.msftconnecttest.com,+.msftncsi.com': *DirectDoH
+    'www.5bx6h.net': *DirectDoH
+    # 下载远程清单时先解析资源主机，避免其自身依赖尚未加载的节点。
+    'raw.githubusercontent.com': *DirectDoH
     "RULE-SET:No-ads-all_域":
       - rcode://success
+    # 首次下载规则集前也保留常用境外服务的分流。
+    '+.chatgpt.com,+.openai.com,+.claude.ai,+.anthropic.com': &ForeignDNS
+      - 'https://dns.google/dns-query#🔗 DNS连接'
+      - 'quic://unfiltered.adguard-dns.com:853#🔗 DNS连接'
+      - 'https://cloudflare-dns.com/dns-query#🔗 DNS连接&h3=true'
+    '+.github.com,+.githubcopilot.com,+.githubusercontent.com': *ForeignDNS
+    '+.google.com,+.googleapis.com,+.gstatic.com,+.youtube.com': *ForeignDNS
+    '+.x.com,+.twitter.com,+.twimg.com': *ForeignDNS
+    'rule-set:境外DNS': *ForeignDNS
     "RULE-SET:CN_域": *DirectDoH
     "RULE-SET:GoogleFCM_域": *DirectDoH
 
@@ -232,7 +264,7 @@ proxy-groups:
   - {name: 🀄️ 直连名单, type: select, proxies: [🎯 本地直连, 🚀 总模式]}
   - {name: 🌐 代理名单, <<: *AppGroups}
   - {name: 🗑️ 广告拦截, type: select, proxies: [⛔ 拒绝连接, REJECT-DROP, PASS]}
-  - {name: 🛑 WebRTC, type: select, proxies: [⛔ 拒绝连接, REJECT-DROP, PASS]}
+  - {name: 🛑 WebRTC, type: select, proxies: [⛔ 拒绝连接, 🚀 总模式, 🎯 本地直连, REJECT-DROP, PASS]}
 
 # 公共规则每天更新一次。远程缓存按客户端分目录，内联名单直接在下方编辑。
 rule-anchor:
@@ -247,6 +279,13 @@ rule-anchor:
   IPCIDRText: &IPCIDRText {<<: *HTTP, behavior: ipcidr, format: text}
 
 rule-providers:
+  境外DNS:
+    <<: *HTTP
+    behavior: domain
+    format: yaml
+    path: ./rules/boxproxy/foreign-dns.yaml
+    url: "https://raw.githubusercontent.com/artoriaschan/proxy/master/rules/foreign-dns.yaml"
+
   # 自定义名单默认留空。例如将空数组改成 ["DOMAIN-SUFFIX,example.org"]。
   直连名单:
     <<: *Local
@@ -254,12 +293,6 @@ rule-providers:
   代理名单:
     <<: *Local
     payload: []
-
-  # 匹配独立的 stun、stuns 或带数字的标签，避免误伤 stunning 等普通域名。
-  STUN_域:
-    <<: *Local
-    payload:
-      - 'DOMAIN-REGEX,(^|\.)stuns?[0-9]*\.[^.]+\.'
 
   # 保留核心域名，首次下载日本流媒体规则失败时也能分流。
   日本网站_域:
@@ -428,10 +461,6 @@ rule-providers:
     <<: *Domain
     path: ./rules/boxproxy/PayPal_域.mrs
     url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/paypal.mrs"
-  WebRTC_域:
-    <<: *Domain
-    path: ./rules/boxproxy/WebRTC_域.mrs
-    url: "https://raw.githubusercontent.com/musiyun124/mihomo/main/rules/WebRTC.mrs"
   No-ads-all_域:
     <<: *Domain
     path: ./rules/boxproxy/No-ads-all_域.mrs
@@ -444,17 +473,44 @@ rule-providers:
 
 # 按顺序匹配。标有 no-resolve 的规则不主动触发域名解析。
 rules:
-  # 防 WebRTC 泄露。先匹配域名，再拦截使用 IP 的常见 STUN/TURN 端口。
-  # 切到 PASS 后继续匹配后续规则，DNS 拒绝仍然生效。
-  - RULE-SET,STUN_域,🛑 WebRTC
-  - RULE-SET,WebRTC_域,🛑 WebRTC
-  - DST-PORT,3478/5349,🛑 WebRTC
-  - AND,((NETWORK,UDP),(DST-PORT,19302)),🛑 WebRTC
+  # 指定 STUN 主机和三个 UDP 端口默认拒绝，可选总模式或本地直连。选择 PASS 后继续匹配后续规则。
+  - DOMAIN,stun.l.google.com,🛑 WebRTC
+  - AND,((NETWORK,UDP),(DST-PORT,3478/5349/19302)),🛑 WebRTC
 
-  # 反诈拦截和 DNS 出口
+  # 反诈拦截
   - RULE-SET,FanZha,REJECT-DROP
-  - DOMAIN,1.1.1.1,🔗 DNS连接
-  - DOMAIN,8.8.8.8,🔗 DNS连接
+
+  # TUN 启用时接管 TCP/UDP 53。拒绝仍进入规则的明文 DNS，853 只放行指定 DoQ。
+  - DST-PORT,53,REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,853),(DOMAIN,unfiltered.adguard-dns.com)),🔗 DNS连接
+  - AND,((NETWORK,UDP),(DST-PORT,853),(IP-CIDR,94.140.14.140/31,no-resolve)),🔗 DNS连接
+  - DST-PORT,853,REJECT
+  - DOMAIN,dns.alidns.com,DIRECT
+  - DOMAIN,doh.pub,DIRECT
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - DOMAIN,dns.google,🔗 DNS连接
+  - DOMAIN,cloudflare-dns.com,🔗 DNS连接
+  - IP-CIDR,8.8.8.8/32,🔗 DNS连接,no-resolve
+  - IP-CIDR,8.8.4.4/32,🔗 DNS连接,no-resolve
+  - IP-CIDR,1.1.1.1/32,🔗 DNS连接,no-resolve
+  - IP-CIDR,1.0.0.1/32,🔗 DNS连接,no-resolve
+
+  # 订阅、运营商和银行连接直连，拦截常见应用内 HTTPDNS。
+  - DOMAIN,www.5bx6h.net,DIRECT
+  - DOMAIN,dns.weixin.qq.com,REJECT
+  - DOMAIN,dns.weixin.qq.com.cn,REJECT
+  - DOMAIN,dns.jd.com,REJECT
+  - DOMAIN,dns.weibo.cn,REJECT
+  - DOMAIN,httpdns.alicdn.com,REJECT
+  - DOMAIN,httpdns.bilivideo.com,REJECT
+  - DOMAIN-SUFFIX,10099.com.cn,DIRECT
+  - DOMAIN-SUFFIX,cmpassport.com,DIRECT
+  - DOMAIN-SUFFIX,jegotrip.com.cn,DIRECT
+  - DOMAIN-SUFFIX,icitymobile.mobi,DIRECT
+  - DOMAIN,id6.me,DIRECT
+  - DOMAIN-SUFFIX,pingan.com.cn,DIRECT
+  - DOMAIN-SUFFIX,cmbchina.com,DIRECT
 
   # 自定义名单优先于通用分流。
   - RULE-SET,直连名单,🀄️ 直连名单

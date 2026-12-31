@@ -1,4 +1,4 @@
-name: 更新 Loon DNS 插件
+name: 同步 Loon 和其他客户端的 DNS
 
 on:
   schedule:
@@ -27,7 +27,7 @@ jobs:
           version: latest-known
           require-checksums: true
 
-      - name: 生成 DNS 插件
+      - name: 生成 Loon 插件、Mihomo 域名集和两份客户端的 DNS 映射
         run: uv run --locked scripts/generate_loon_dns.py
 
       - name: 离线检查配置和运行回归测试
@@ -35,18 +35,18 @@ jobs:
           uv run --locked --offline scripts/check_configs.py
           uv run --locked --offline python -m unittest discover -s scripts/tests
 
-      - name: 仅提交有变化的 DNS 插件
+      - name: 仅提交 DNS 同步涉及的文件
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          plugin=loon/plugins/DNS.plugin
-          test -s "$plugin"
-          git add -- "$plugin"
-          if git diff --cached --quiet -- "$plugin"; then
-            echo "DNS 插件无变化，跳过提交。"
+          files=(loon/plugins/DNS.plugin rules/foreign-dns.yaml quantumultx/quantumult.conf shadowrocket/shadowrocket.conf)
+          for file in "${files[@]}"; do test -s "$file"; done
+          git add -- "${files[@]}"
+          if git diff --cached --quiet -- "${files[@]}"; then
+            echo "DNS 规则无变化，跳过提交。"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit --only -m "更新 Loon DNS 插件" -- "$plugin"
+          git commit --only -m "同步 Loon 和其他客户端的 DNS 规则" -- "${files[@]}"
           git -c credential.helper='!gh auth git-credential' push origin HEAD:refs/heads/master

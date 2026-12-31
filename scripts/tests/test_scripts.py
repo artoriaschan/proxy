@@ -22,11 +22,23 @@ class ConfigTests(unittest.TestCase):
         for old, new in [
             ("\n[Host]\n", f"\n[Host]\n*.com = server:{checks.DOH[0]}\n"),
             ("DOMAIN,cloudflare-dns.com,⚡ DNS", "DOMAIN,cloudflare-dns.com,DIRECT"),
-            ("PROTOCOL,STUN,REJECT", "PROTOCOL,STUN,DIRECT"),
+            ("disable-stun = false", "disable-stun = true"),
+            ("[General]", "[General]\ndisable-udp-ports = 3478,5349,19302"),
+            ("🛑 WebRTC = select,REJECT,全局代理,DIRECT", "🛑 WebRTC = select,DIRECT,全局代理,REJECT"),
+            ("🛑 WebRTC = select,REJECT,全局代理,DIRECT", "🛑 WebRTC = select,REJECT,DIRECT"),
+            ("DOMAIN,stun.l.google.com,🛑 WebRTC", "PROTOCOL,STUN,REJECT"),
+            ("DOMAIN,stun.l.google.com,🛑 WebRTC", "DOMAIN-SUFFIX,stun.l.google.com,🛑 WebRTC"),
+            ("DOMAIN,stun.l.google.com,🛑 WebRTC", "DOMAIN,stun.l.google.com,REJECT"),
+            ("(DEST-PORT,3478)", "(DEST-PORT,443)"),
+            ("(PROTOCOL,STUN)", "(PROTOCOL,TCP)"),
+            ("(PROTOCOL,QUIC)))),🛑 WebRTC", "(PROTOCOL,QUIC)))),REJECT"),
+            ("DOMAIN,ad.12306.cn,DIRECT", "PROTOCOL,STUN,REJECT\nDOMAIN,ad.12306.cn,DIRECT"),
             ("\n[Remote Proxy]\n", "\n[Remote Proxy]\nprivate = https://example.invalid/token\n"),
         ]:
-            with self.subTest(rule=old), self.assertRaises(SystemExit):
-                checks.check_loon(name, text.replace(old, new, 1))
+            with self.subTest(rule=old, change=new):
+                self.assertIn(old, text)
+                with self.assertRaises(SystemExit):
+                    checks.check_loon(name, text.replace(old, new, 1))
 
     def test_loon_parallel_dns(self):
         name = "loon/loon.conf"
@@ -40,7 +52,8 @@ class ConfigTests(unittest.TestCase):
             reordered.insert(index, reordered.pop(-3))
             with self.subTest(index=index), self.assertRaises(SystemExit):
                 checks.check_loon_groups(name, {**sections, "Proxy Group": reordered})
-        doq_domain, doq_ip, reject = sections["Rule"][2:5]
+        end = sections["Rule"].index("DEST-PORT,853,REJECT") + 1
+        doq_domain, doq_ip, reject = sections["Rule"][end - 3 : end]
         changes = [
             (dns, dns.replace("♻️ 自动测速,全部节点", "全部节点,♻️ 自动测速")),
             (dns, dns.replace(",全部节点", "")),
@@ -61,8 +74,10 @@ class ConfigTests(unittest.TestCase):
         line = "doh-server = " + ",".join(checks.DOH)
         changes.extend([(line, ""), (line, f"{line}\n{line}"), (line, f"{line},https://dns.google/dns-query")])
         for old, new in changes:
-            with self.subTest(rule=old), self.assertRaises(SystemExit):
-                checks.check_loon(name, text.replace(old, new, 1))
+            with self.subTest(rule=old, change=new):
+                self.assertIn(old, text)
+                with self.assertRaises(SystemExit):
+                    checks.check_loon(name, text.replace(old, new, 1))
 
     def test_loon_enet_direct_download_with_default_dns(self):
         name = "loon/loon.conf"
@@ -113,6 +128,7 @@ class ConfigTests(unittest.TestCase):
             scripts = root / "scripts"
             scripts.mkdir()
             shutil.copyfile(checks.ROOT / "scripts/check_configs.py", scripts / "check_configs.py")
+            shutil.copyfile(checks.ROOT / "scripts/dns_outputs.py", scripts / "dns_outputs.py")
             (root / "BoxProxy").mkdir()
             (root / "BoxProxy/Mihomo.yaml").write_text("url: [example.invalid/private_token", encoding="utf-8")
             result = subprocess.run(
