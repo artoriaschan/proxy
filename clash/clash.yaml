@@ -1,0 +1,355 @@
+# Clash (clash.md) · iPhone 单订阅配置
+# 导入文件后选用文件中的规则，在「代理集合 → 代理订阅 → 链接」填写节点订阅。
+# 保持仓库中的 url 为空。不要把填入私人链接的副本提交或分享。
+mode: rule
+allow-lan: false
+log-level: warning
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+proxy-providers:
+  代理订阅:
+    type: http
+    path: ./providers/clash.yaml
+    url: ""
+    interval: 86400
+    proxy: DIRECT
+    health-check:
+      enable: true
+      lazy: true
+      url: https://www.gstatic.com/generate_204
+      interval: 1800
+      timeout: 3000
+
+# 系统解析例外同时绕过 Fake IP。隧道和监听端口由 App 管理。
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  # 通过 IP 形式的 DoH 解析下方两个 DNS 服务的主机名。
+  default-nameserver:
+    - https://223.5.5.5/dns-query
+    - https://223.6.6.6/dns-query
+  nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+  proxy-server-nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+  fake-ip-filter:
+    - '+.local'
+    - '+.lan'
+    - '+.home.arpa'
+    - 'localhost'
+    - '*.10099.com.cn'
+    - '*.cmpassport.com'
+    - '*.jegotrip.com.cn'
+    - '*.icitymobile.mobi'
+    - 'id6.me'
+    - '*.pingan.com.cn'
+    - '*.cmbchina.com'
+  nameserver-policy:
+    '+.local,+.lan,+.home.arpa,localhost': system
+    '*.10099.com.cn,*.cmpassport.com,*.jegotrip.com.cn,*.icitymobile.mobi,id6.me,*.pingan.com.cn,*.cmbchina.com': system
+
+proxy-groups:
+  # ── 代理节点 · 总出口与选线 ──────────────────────────
+  # 全球加速默认使用 PROXY 手选节点，终极清单接收未命中的流量并默认跟随全球加速。
+  - name: 🚀 全球加速
+    type: select
+    proxies: [PROXY, 🐚 Snell, ♻️ 自动选择, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, 🇸🇬 东南亚, 🌏 亚洲其他, 🇦🇺 澳大利亚, 🇦🇷 南美]
+  - name: 🕹️ 终极清单
+    type: select
+    proxies: [🚀 全球加速, ♻️ 自动选择, PROXY, 🐚 Snell, DIRECT]
+
+  # PROXY 列出全部订阅节点。只想使用 Snell 时，在全球加速中改选「🐚 Snell」。
+  - name: PROXY
+    type: select
+    use: [代理订阅]
+    empty-fallback: REJECT
+  # 按 Clash Core 的协议类型排除非 Snell 节点，不依赖节点名称中的关键字。
+  - name: 🐚 Snell
+    type: select
+    use: [代理订阅]
+    exclude-type: 'Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns|Shadowsocks|ShadowsocksR|Socks5|Http|Vmess|Vless|Trojan|Hysteria|Hysteria2|WireGuard|Tuic|Ssh|Mieru|AnyTLS|Sudoku|Masque|TrustTunnel|ShadowQuic|OpenVPN|Tailscale|ZeroTier|EasyTier|GostRelay'
+    empty-fallback: REJECT
+  # 在全部订阅节点中按需测速，每 30 分钟检查一次，切换容差为 50 毫秒。
+  - name: ♻️ 自动选择
+    type: url-test
+    use: [代理订阅]
+    url: https://www.gstatic.com/generate_204
+    interval: 1800
+    timeout: 3000
+    tolerance: 50
+    lazy: true
+    empty-fallback: REJECT
+
+  # ── 具体软件 ──────────────────────────────────────
+  # 每组可独立选线，首次使用时默认选第一项。Apple 和哔哩哔哩默认直连，Twitch 跟随国外视频。
+  - name: Apple
+    type: select
+    proxies: [DIRECT, 🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: Discord
+    type: select
+    proxies: [🚀 全球加速, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: GitHub
+    type: select
+    proxies: [🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: Google
+    type: select
+    proxies: [🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: Instagram
+    type: select
+    proxies: [🚀 全球加速, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: Telegram
+    type: select
+    proxies: [🚀 全球加速, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: TikTok
+    type: select
+    proxies: [🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇨🇳 台湾, PROXY]
+  - name: Twitch
+    type: select
+    proxies: [🎬 国外视频, 🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: X
+    type: select
+    proxies: [🚀 全球加速, 💻 国外社交, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: Spotify音乐
+    type: select
+    proxies: [🚀 全球加速, 🇭🇰 香港, 🇲🇴 澳门, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  # ChatGPT、Claude、Gemini 和 Copilot 共用这个出口，默认走北美。
+  - name: 🤖 AI
+    type: select
+    proxies: [🇺🇸 北美, 🇸🇬 新加坡, 🇯🇵 日本, 🇰🇷 韩国, 🇨🇳 台湾, 🐚 Snell, PROXY]
+  - name: 哔哩哔哩
+    type: select
+    proxies: [DIRECT, 🇭🇰 香港, 🇲🇴 澳门, 🇨🇳 台湾]
+
+  # ── 分类 ──────────────────────────────────────────
+  # 国外视频和国外社交默认跟随全球加速。港台番剧包含巴哈姆特和 Bilibili 国际站，默认走香港。
+  - name: 🎬 国外视频
+    type: select
+    proxies: [🚀 全球加速, 🇭🇰 香港, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: 💻 国外社交
+    type: select
+    proxies: [🚀 全球加速, 🇭🇰 香港, 🇸🇬 新加坡, 🇺🇸 北美, 🇯🇵 日本, 🇰🇷 韩国, 🇪🇺 欧洲, 🇨🇳 台湾, PROXY]
+  - name: 📺 港台番剧
+    type: select
+    proxies: [🇭🇰 香港, 🇨🇳 台湾, PROXY]
+
+  # ── 代理节点 · 地区选线 ────────────────────────────
+  # 按节点名称中的地区名、代码或旗帜筛选，再手动选线。无匹配节点时使用 REJECT，避免意外直连。
+  - name: 🇭🇰 香港
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(香港|Hong[ -]?Kong|🇭🇰|(?:^|[^a-z])HK(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇸🇬 新加坡
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(新加坡|狮城|獅城|Singapore|🇸🇬|(?:^|[^a-z])(?:SG)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇨🇳 台湾
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(台湾|台灣|臺灣|台北|Taiwan|🇹🇼|(?:^|[^a-z])(?:TW)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇲🇴 澳门
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(澳门|澳門|Macau|Macao|🇲🇴|(?:^|[^a-z])(?:MO)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇺🇸 北美
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(美国|美國|北美|加拿大|墨西哥|United States|Canada|Mexico|🇺🇸|🇨🇦|🇲🇽|(?:^|[^a-z])(?:US|USA|CA|MX)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇯🇵 日本
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(日本|东京|東京|大阪|Japan|🇯🇵|(?:^|[^a-z])(?:JP)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇰🇷 韩国
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(韩国|韓國|南韩|南韓|首尔|首爾|Korea|🇰🇷|(?:^|[^a-z])(?:KR)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇪🇺 欧洲
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(欧洲|歐洲|欧盟|德国|英国|瑞典|土耳其|法国|荷兰|意大利|芬兰|西班牙|瑞士|爱尔兰|波兰|Germany|France|United Kingdom|Sweden|Turkey|Netherlands|🇪🇺|🇬🇧|🇩🇪|🇫🇷|🇸🇪|🇹🇷|🇳🇱|(?:^|[^a-z])(?:EU|DE|UK|GB|SE|TR|FR|NL|IT|FI|ES|CH|IE|PL)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇸🇬 东南亚
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(东南亚|馬來西亞|马来西亚|泰国|越南|印度尼西亚|印尼|菲律宾|文莱|柬埔寨|老挝|缅甸|东帝汶|Malaysia|Thailand|Vietnam|Indonesia|Philippines|🇲🇾|🇹🇭|🇻🇳|🇮🇩|🇵🇭|(?:^|[^a-z])(?:MY|TH|VN|ID|PH)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🌏 亚洲其他
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(印度(?!尼西亚|尼西亞)|孟加拉国|India|Bangladesh|🇮🇳|🇧🇩|(?:^|[^a-z])(?:IN|BD)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇦🇺 澳大利亚
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(澳大利亚|澳洲|新西兰|纽西兰|Australia|New Zealand|🇦🇺|🇳🇿|(?:^|[^a-z])(?:AU|NZ)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+  - name: 🇦🇷 南美
+    type: select
+    use: [代理订阅]
+    filter: '(?i)(阿根廷|巴西|Argentina|Brazil|🇦🇷|🇧🇷|(?:^|[^a-z])(?:AR|BR)(?:[^a-z]|$))'
+    empty-fallback: REJECT
+
+# 从上到下首次命中生效。GEOSITE 和 GEOIP 使用 Clash 管理的地理数据。
+rules:
+  # 私网优先，即使远程规则尚未下载也保留局域网直连。
+  - DOMAIN-SUFFIX,local,DIRECT
+  - DOMAIN-SUFFIX,lan,DIRECT
+  - DOMAIN,localhost,DIRECT
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - RULE-SET,private,DIRECT
+  - RULE-SET,lancidr,DIRECT,no-resolve
+  - GEOIP,LAN,DIRECT,no-resolve
+  - RULE-SET,reject,REJECT
+
+  # Apple 默认直连。
+  - RULE-SET,icloud,Apple
+  - RULE-SET,apple,Apple
+  - GEOSITE,apple,Apple
+
+  # 先匹配 AI，再按平台分流，避免 Gemini 和 Copilot 被 Google 或 GitHub 提前匹配。
+  - DOMAIN,skylineprivacy.ai,🤖 AI
+  - GEOSITE,category-ai-!cn,🤖 AI
+
+  - RULE-SET,google,Google
+  - GEOSITE,youtube,Google
+  - GEOSITE,googlefcm,Google
+  - GEOSITE,google,Google
+
+  # 先命中独立服务，再进入视频和社交分类。
+  - GEOSITE,github,GitHub
+  - GEOSITE,discord,Discord
+  - GEOSITE,instagram,Instagram
+  - GEOSITE,telegram,Telegram
+  - RULE-SET,telegramcidr,Telegram,no-resolve
+  - GEOSITE,tiktok,TikTok
+  - GEOSITE,twitch,Twitch
+  - GEOSITE,twitter,X
+  - GEOSITE,spotify,Spotify音乐
+  # bilibili 也收录了国际站，先匹配范围更小的 biliintl。
+  - GEOSITE,biliintl,📺 港台番剧
+  - GEOSITE,bilibili,哔哩哔哩
+  - GEOSITE,bahamut,📺 港台番剧
+  - GEOSITE,dmm,🇯🇵 日本
+  - GEOSITE,category-social-media-!cn,💻 国外社交
+  - GEOSITE,netflix,🎬 国外视频
+  - GEOSITE,disney,🎬 国外视频
+  - GEOSITE,hbo,🎬 国外视频
+  - GEOSITE,primevideo,🎬 国外视频
+  - GEOSITE,dazn,🎬 国外视频
+  - GEOSITE,hulu,🎬 国外视频
+  - GEOSITE,abema,🎬 国外视频
+  - GEOSITE,bbc,🎬 国外视频
+  - GEOSITE,niconico,🎬 国外视频
+  - GEOSITE,viu,🎬 国外视频
+  - GEOSITE,discoveryplus,🎬 国外视频
+
+  # custom-tools 白名单顺序，公共代理域名优先于公共直连域名。
+  - RULE-SET,proxy,🚀 全球加速
+  - RULE-SET,direct,DIRECT
+  - RULE-SET,cncidr,DIRECT,no-resolve
+  - GEOIP,CN,DIRECT,no-resolve
+  - MATCH,🕹️ 终极清单
+
+rule-providers:
+  # Loyalsoldier 的 10 个网络规则集由客户端每天直连更新。
+  private:
+    type: http
+    behavior: domain
+    format: yaml
+    path: ./rules/clash/private.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/private.txt"
+    proxy: DIRECT
+    interval: 86400
+  reject:
+    type: http
+    behavior: domain
+    format: yaml
+    path: ./rules/clash/reject.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt"
+    proxy: DIRECT
+    interval: 86400
+  icloud:
+    type: http
+    behavior: domain
+    format: yaml
+    path: ./rules/clash/icloud.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/icloud.txt"
+    proxy: DIRECT
+    interval: 86400
+  apple:
+    type: http
+    behavior: domain
+    format: yaml
+    path: ./rules/clash/apple.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/apple.txt"
+    proxy: DIRECT
+    interval: 86400
+  google:
+    type: http
+    behavior: domain
+    format: yaml
+    path: ./rules/clash/google.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/google.txt"
+    proxy: DIRECT
+    interval: 86400
+  proxy:
+    type: http
+    behavior: domain
+    format: yaml
+    path: ./rules/clash/proxy.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt"
+    proxy: DIRECT
+    interval: 86400
+  direct:
+    type: http
+    behavior: domain
+    format: yaml
+    path: ./rules/clash/direct.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt"
+    proxy: DIRECT
+    interval: 86400
+  lancidr:
+    type: http
+    behavior: ipcidr
+    format: yaml
+    path: ./rules/clash/lancidr.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt"
+    proxy: DIRECT
+    interval: 86400
+  cncidr:
+    type: http
+    behavior: ipcidr
+    format: yaml
+    path: ./rules/clash/cncidr.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/cncidr.txt"
+    proxy: DIRECT
+    interval: 86400
+  telegramcidr:
+    type: http
+    behavior: ipcidr
+    format: yaml
+    path: ./rules/clash/telegramcidr.yaml
+    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/telegramcidr.txt"
+    proxy: DIRECT
+    interval: 86400

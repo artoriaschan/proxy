@@ -1,0 +1,136 @@
+# frozen_string_literal: true
+
+# 只检查四个客户端共用的设置。不要输出配置值，避免暴露私人订阅。
+require 'yaml'
+
+ROOT = File.expand_path('..', __dir__)
+DOH = %w[https://dns.alidns.com/dns-query https://doh.pub/dns-query].freeze
+BOOTSTRAP = %w[https://223.5.5.5/dns-query https://223.6.6.6/dns-query].freeze
+SYSTEM = %w[+.local +.lan +.home.arpa localhost *.10099.com.cn *.cmpassport.com
+            *.jegotrip.com.cn *.icitymobile.mobi id6.me *.pingan.com.cn *.cmbchina.com].freeze
+# YAML 的 +. 同时匹配根域和子域，另两个客户端把两者分开列出。
+INI_SYSTEM = SYSTEM.flat_map { |s| s.start_with?('+.') ? [s[2..-1], "*#{s[1..-1]}"] : [s] }.freeze
+CHECK_URL = 'https://www.gstatic.com/generate_204'
+HEALTH = { 'url' => CHECK_URL, 'interval' => 1800, 'timeout' => 3000, 'lazy' => true }.freeze
+
+def check(file, field, valid)
+  abort "#{file} 的 #{field} 与公共设置不符" unless valid
+end
+
+def check_providers(file, cfg)
+  client = File.dirname(file).downcase
+  paths = []
+  %w[proxy-providers rule-providers].each do |section|
+    cfg.fetch(section).each_value do |provider|
+      if provider['type'] == 'inline'
+        check(file, '内联名单', provider['payload'].is_a?(Array) && !provider.key?('path') && !provider.key?('url'))
+        next
+      end
+      next unless provider['type'] == 'http'
+
+      path = provider['path']
+      prefix = section == 'proxy-providers' ? './providers/' : "./rules/#{client}/"
+      check(file, "#{section} 缓存路径", path.is_a?(String) && path.start_with?(prefix) &&
+            path.delete_prefix(prefix).match?(/\A[^.\/\\][^\/\\]*\.(yaml|mrs|txt)\z/))
+      paths << path.downcase
+    end
+  end
+  if client == 'boxproxy'
+    %w[直连名单 代理名单].each do |name|
+      check(file, name, cfg.dig('rule-providers', name, 'type') == 'inline')
+    end
+  end
+  paths
+end
+
+def check_yaml(file, placeholder)
+  text = File.read(File.join(ROOT, file))
+  YAML.parse(text).each do |node|
+    next unless node.respond_to?(:anchor) && node.anchor
+
+    check(file, '锚点首字母', node.anchor.match?(/\A[A-Z]/))
+  end
+  cfg = YAML.safe_load(text, aliases: true)
+  { 'mode' => 'rule', 'allow-lan' => false, 'ipv6' => false, 'log-level' => 'warning',
+    'unified-delay' => true, 'tcp-concurrent' => true }.each do |key, value|
+    check(file, key, cfg[key] == value)
+  end
+  %w[store-selected store-fake-ip].each { |key| check(file, key, cfg.dig('profile', key) == true) }
+
+  providers = cfg.fetch('proxy-providers').values
+  check(file, '订阅占位符', providers.map { |p| p['url'] } == [placeholder])
+  provider = providers.first
+  check(file, '订阅更新周期', provider['interval'] == 86_400)
+  check(file, '订阅健康检查', provider.dig('health-check', 'enable') == true)
+  tests = cfg.fetch('proxy-groups').select { |g| %w[url-test fallback load-balance].include?(g['type']) }
+  [provider.fetch('health-check'), *tests].each do |test|
+    HEALTH.each { |key, value| check(file, "测速 #{key}", test[key] == value) }
+  end
+
+  dns = cfg.fetch('dns')
+  check(file, 'DNS IPv4', dns['enable'] == true && dns['ipv6'] == false)
+  check(file, 'Fake IP', dns['enhanced-mode'] == 'fake-ip' && dns['fake-ip-range'] == '198.18.0.1/16')
+  check(file, '引导 DNS', dns['default-nameserver'] == BOOTSTRAP)
+  check(file, '默认 DoH', dns.fetch('nameserver').map { |s| s.partition('#').first } == DOH)
+  check(file, '节点 DoH', dns['proxy-server-nameserver'] == DOH)
+  if dns.key?('direct-nameserver')
+    check(file, '直连 DoH', dns['direct-nameserver'] == DOH && dns['direct-nameserver-follow-policy'] == true)
+  end
+  check(file, '备用 DNS', !dns.key?('fallback'))
+  policy = dns.fetch('nameserver-policy')
+  exceptions = policy.select { |_, server| server == 'system' }.keys.flat_map { |s| s.split(',') }
+  check(file, '系统解析例外', exceptions.sort == SYSTEM.sort)
+  filters = dns.fetch('fake-ip-filter').reject { |s| s.start_with?('rule-set:') }
+  check(file, 'Fake IP 例外', filters.sort == SYSTEM.sort && dns.fetch('fake-ip-filter-mode', 'blacklist') == 'blacklist')
+  check_providers(file, cfg)
+end
+
+# 保留重复键。Quantumult X 每个例外使用一条 server 指令。
+def section(file, name)
+  active = false
+  entries = Hash.new { |h, k| h[k] = [] }
+  File.foreach(File.join(ROOT, file)) do |line|
+    line = line.strip
+    if line.start_with?('[')
+      active = line == "[#{name}]"
+    elsif active && !line.empty? && !line.start_with?('#', ';', '//')
+      key, _, value = line.partition('=')
+      entries[key.strip] << value.strip
+    end
+  end
+  entries
+end
+
+def csv(entries, key)
+  entries[key].flat_map { |value| value.split(',').map(&:strip) }
+end
+
+def check_quantumult(file)
+  general = section(file, 'general')
+  dns = section(file, 'dns')
+  check(file, '节点测速', general['server_check_url'] == [CHECK_URL] && general['server_check_timeout'] == ['3000'])
+  check(file, 'DNS 开关', dns['no-system'] == [''] && dns['no-ipv6'] == [''])
+  check(file, 'DoH', dns['doh-server'].size == 1 && csv(dns, 'doh-server') == DOH && dns['doq-server'].empty?)
+  check(file, '占位 IP 例外', csv(general, 'dns_exclusion_list').sort == INI_SYSTEM.sort)
+  check(file, '系统解析例外', dns['server'].sort == INI_SYSTEM.map { |s| "/#{s}/system" }.sort)
+end
+
+def check_shadowrocket(file)
+  general = section(file, 'General')
+  hosts = section(file, 'Host')
+  check(file, 'IPv6', general['ipv6'] == ['false'])
+  check(file, 'DoH', csv(general, 'dns-server') == DOH && general['dns-direct-system'] == ['false'])
+  check(file, '真实 IP 例外', csv(general, 'always-real-ip').sort == INI_SYSTEM.sort)
+  check(file, '系统解析例外', hosts.select { |_, v| v == ['server:system'] }.keys.sort == INI_SYSTEM.sort)
+end
+
+begin
+  paths = check_yaml('BoxProxy/Mihomo.yaml', 'https://example.invalid/REPLACE_WITH_SUBSCRIPTION_URL')
+  paths += check_yaml('clash/clash.yaml', '')
+  check('两份 YAML', '缓存路径唯一性', paths.uniq.size == paths.size)
+  check_quantumult('quantumultx/quantumult.conf')
+  check_shadowrocket('shadowrocket/shadowrocket.conf')
+  puts '四份主配置的公共设置检查通过。'
+rescue Psych::Exception, KeyError, TypeError, NoMethodError, SystemCallError => e
+  abort "无法读取配置或缺少必要字段（#{e.class}）。"
+end
