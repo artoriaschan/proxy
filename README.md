@@ -70,7 +70,7 @@ Loon 的[境外 DNS 插件](loon/README.md#更新境外-dns-插件)由 [GitHub A
 
 导入本机副本后，检查局域网设备名称、运营商一键登录、银行登录和普通网站解析。排查时先确认客户端选用的是文件内的 DNS 和规则，避免全局覆写改变实际行为。
 
-#### 特别感谢：
+## 特别感谢：
   * [Orz-3](https://github.com/Orz-3)
 
   * [KOP-XIAO](https://github.com/KOP-XIAO)
