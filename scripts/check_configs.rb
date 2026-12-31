@@ -51,6 +51,13 @@ def check_yaml(file, placeholder)
     check(file, '锚点首字母', node.anchor.match?(/\A[A-Z]/))
   end
   cfg = YAML.safe_load(text, aliases: true)
+  if file == 'BoxProxy/Mihomo.yaml'
+    # 只在内存中恢复模板，继续检查占位符、缓存路径和测速参数。
+    check(file, '节点订阅应保持注释', !cfg.key?('proxy-providers'))
+    template = text[/^# proxy-providers:\r?\n(?:#   .*\n)+/]
+    check(file, '节点订阅模板', template)
+    cfg['proxy-providers'] = YAML.safe_load(template.gsub(/^# /, '')).fetch('proxy-providers')
+  end
   { 'mode' => 'rule', 'allow-lan' => false, 'ipv6' => false, 'log-level' => 'warning',
     'unified-delay' => true, 'tcp-concurrent' => true }.each do |key, value|
     check(file, key, cfg[key] == value)

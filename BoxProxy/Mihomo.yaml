@@ -1,22 +1,22 @@
 # Mihomo 合并配置 · Aoife / AgnesKyle
-# 导入前只需替换下方 url 的完整值，保留引号。填写后请勿公开此文件。
-# 首次使用需要下载节点及公开规则。可在「📦 订阅更新」切换下载出口，默认直连。
+# 节点订阅默认停用。启用时，在本机副本中取消下方整个 proxy-providers 段的注释，并替换订阅 URL。
+# 公共规则仍由「📦 订阅更新」下载，默认直连。
 # 私人分流可在 rule-providers 下的「直连名单」「代理名单」中直接编辑。
 
-proxy-providers:
-  节点订阅:
-    type: http
-    path: ./providers/boxproxy.yaml
-    url: "https://example.invalid/REPLACE_WITH_SUBSCRIPTION_URL"
-    interval: 86400
-    proxy: 📦 订阅更新
-    exclude-filter: '(?i)官网|邀请|到期|流量|更新|验证|剩余|频道|长期|推广|分享|周期|我的'
-    health-check:
-      enable: true
-      lazy: true
-      url: https://www.gstatic.com/generate_204
-      interval: 1800
-      timeout: 3000
+# proxy-providers:
+#   节点订阅:
+#     type: http
+#     path: ./providers/boxproxy.yaml
+#     url: "https://example.invalid/REPLACE_WITH_SUBSCRIPTION_URL"
+#     interval: 86400
+#     proxy: 📦 订阅更新
+#     exclude-filter: '(?i)官网|邀请|到期|流量|更新|验证|剩余|频道|长期|推广|分享|周期|我的'
+#     health-check:
+#       enable: true
+#       lazy: true
+#       url: https://www.gstatic.com/generate_204
+#       interval: 1800
+#       timeout: 3000
 
 # 本机接入。需要透明代理时按平台启用相应端口。
 mixed-port: 20888
@@ -137,6 +137,12 @@ SG: &SG { filter: '^(?i).*(坡|🇸🇬|Sing|SIN|SG\d+|SG[-_ ]?\d*|XSP).*$' }
 US: &US { filter: '^(?i).*(美|🇺🇸|US|USA|SJC|JFK|LAX|ORD|ATL|DFW|SFO|MIA|SEA|IAD).*$' }
 OT: &OT { filter: '^(?is)(?!.*(🇭🇰|🇯🇵|🇸🇬|🇺🇸|🇹🇼|🇨🇳|港|日|坡|美|台|中国|北京|上海|广州|深圳|\bCN\b)).*$' }
 
+# 接受本地添加或订阅提供的节点，排除内置直连和拒绝出口。没有可用节点时拒绝连接。
+NodeSources: &NodeSources
+  include-all: true
+  exclude-type: Direct|Reject
+  empty-fallback: REJECT
+
 # 自动测速、轮询和故障转移共用检测参数。
 GroupDefaults: &GroupDefaults
   lazy: true
@@ -144,11 +150,11 @@ GroupDefaults: &GroupDefaults
   interval: 1800
   timeout: 3000
   max-failed-times: 3
-  include-all-providers: true
+  <<: *NodeSources
   hidden: true
 Select: &Select
   type: select
-  include-all-providers: true
+  <<: *NodeSources
 URLTest: &URLTest
   type: url-test
   tolerance: 50
