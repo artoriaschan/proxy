@@ -33,10 +33,13 @@ class ConfigTests(unittest.TestCase):
         text = (checks.ROOT / name).read_text(encoding="utf-8")
         sections = checks.parse_sections(text)
         groups = sections["Proxy Group"]
-        dns = groups[0]
-        groups[0], groups[1] = groups[1], groups[0]
-        with self.assertRaises(SystemExit):
-            checks.check_loon_groups(name, sections)
+        self.assertEqual([line.split(" = ")[0] for line in groups[-3:]], ["⚡ DNS", "♻️ 自动测速", "🕹️ 终极清单"])
+        dns = groups[-3]
+        for index in (0, -1):
+            reordered = groups.copy()
+            reordered.insert(index, reordered.pop(-3))
+            with self.subTest(index=index), self.assertRaises(SystemExit):
+                checks.check_loon_groups(name, {**sections, "Proxy Group": reordered})
         doq_domain, doq_ip, reject = sections["Rule"][2:5]
         changes = [
             (dns, dns.replace("♻️ 自动测速,全部节点", "全部节点,♻️ 自动测速")),

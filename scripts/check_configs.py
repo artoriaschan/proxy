@@ -286,12 +286,8 @@ def check_loon_groups(file, sections):
 
     auto = "♻️ 自动测速"
     final = "🕹️ 终极清单"
-    check(
-        file,
-        "DNS 策略组置顶、默认自动测速并支持手选",
-        list(groups)[:1] == ["⚡ DNS"] and choices["⚡ DNS"] == ["select", auto, "全部节点"],
-    )
-    check(file, "末尾策略组顺序", list(groups)[-2:] == [auto, final])
+    check(file, "末尾策略组顺序", list(groups)[-3:] == ["⚡ DNS", auto, final])
+    check(file, "DNS 默认自动测速并支持手选", choices["⚡ DNS"] == ["select", auto, "全部节点"])
     params = [item for item in csv(groups, auto) if item.startswith(("url=", "interval=", "tolerance="))]
     check(
         file,
