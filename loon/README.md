@@ -4,7 +4,7 @@
 
 ## 首次使用
 
-1. 将 [loon.conf](loon.conf) 保存到 iPhone 的「文件」，在 Loon 中导入并选用。更新已有配置时，关闭「全覆盖」以保留节点和 MitM。建议使用 Loon 3.5.2 (996) 或更高版本，以支持节点专用 DNS。
+1. 将 [loon.conf](loon.conf) 保存到 iPhone 的「文件」，在 Loon 中导入并选用。更新已有配置时，关闭「全覆盖」以保留节点和 MitM。请使用 [Loon 3.5.4](https://t.me/LoonNews/2084) 或更高版本，以支持同一域名指定多个 DNS。确认「境外 DNS」插件已下载并启用。
 2. 在「配置」里确认本地节点或[节点订阅](https://nsloon.app/docs/Node/subscription/)。如果代理服务器地址是域名，先检查下文的[节点解析](#节点解析)。请勿提交带私人订阅、节点或证书的副本。
 3. **开启 DoH 参与分流，关闭「DNS 服务器」页的查询回落**。这两项需要在 App 里确认。未开启分流时，DoH 可能直连。关闭回落后，加密 DNS 失败可能导致解析失败。[Loon 3.2.8 更新说明](https://t.me/s/LoonNews?before=1661) · [查询回落](https://nsloon.app/docs/DNS/)
 4. 选择「规则」模式，推荐搭配 [TUN Only](https://nsloon.app/docs/Scheme/)。确认首个策略组「⚡ DNS」选中「♻️ 自动测速」，或手选一个支持 UDP 的可用节点。在「🇸🇬 新加坡」里选一个可用节点，确认「全局代理」和「🤖 AI」都选中了该地区组。如果保留了之前的选择，手动切换一次即可。
@@ -14,37 +14,53 @@
 
 ## DNS 分流
 
-Loon 本机解析普通域名时，国内外网站使用同一套加密 DNS。按 [Loon 查询逻辑](https://nsloon.app/docs/DNS/)，有效缓存命中时直接复用，否则并发查询可用的上游，采用最先返回的结果。网页连接仍按原规则分流。例如，百度的 DNS 请求可以经代理发出，网页连接仍可直连。
+Loon 在本机解析域名时，先看 [Host 映射](https://nsloon.app/docs/DNS/hostmap/)。同一组上游在缓存未命中时[并发查询](https://nsloon.app/docs/DNS/)，使用最先返回的有效结果。每个参与查询的服务商都可能看到域名。网站和 App 的连接仍按分流规则选出口。
 
-| 上游 | 协议和端口 | 用途 |
+| 查询对象 | 解析服务 | 查询出口 |
 | --- | --- | --- |
-| [Google Public DNS](https://developers.google.com/speed/public-dns/docs/doh/) | DoH，HTTPS 443 | 普通域名 |
-| [AdGuard 非过滤版](https://adguard-dns.io/en/public-dns.html) | DoQ，UDP 853 | 普通域名 |
-| [Cloudflare](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/) | DoH3，UDP 443 | 普通域名 |
-| 系统 DNS | 当前网络提供 | 局域网名称，如 `*.local`、`*.lan` 和 `*.home.arpa` |
+| 普通域名，含未收录的境外域名、ENET 订阅下载主机 | [阿里 DoH](https://alidns.com/) 和 [DNSPod DoH](https://cloud.tencent.com/document/product/302/110786)，HTTPS 443 | DIRECT |
+| [境外 DNS 插件](plugins/DNS.plugin)命中的域名 | [Google DoH](https://developers.google.com/speed/public-dns/docs/doh/)（TCP 443）、[AdGuard DoQ](https://adguard-dns.io/en/public-dns.html)（UDP 853）、[Cloudflare DoH3](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/)（UDP 443） | ⚡ DNS |
+| 使用模板示例的节点服务器域名 | 阿里 DoH 两个 IP 端点 | DIRECT |
+| 局域网名称，如 `*.local`、`*.lan`、`*.home.arpa` | 系统 DNS | 本地网络 |
 
 ### 选择 DNS 出口
 
-「⚡ DNS」排在策略组首位，默认复用「♻️ 自动测速」，不会额外启动一轮节点测速。可从全部节点单独手选，不影响「全局代理」和应用组。自动测速衡量网页请求延迟，无法判断节点的 DNS 延迟和 UDP 可用性。DoQ、DoH3 需要节点支持 UDP 并允许对应端口的 QUIC 流量。
+阿里 DoH 的初始地址固定为 `223.5.5.5` 和 `223.6.6.6`。`doh.pub` 本身通过阿里 DoH 解析，避免写死腾讯服务地址。首次解析时，阿里不可用可能同时影响 DNSPod。主配置为国内 DoH 域名和阿里两个 IP 设置直连规则。境外三路的初始地址也在 `[Host]` 固定，避免用待连接的解析服务查询它自身。
 
-配置在 `[Host]` 中固定了解析服务的初始 IP，并为参与分流的请求指定了域名和 IP 规则。请在设备上核实各协议的实际出口。三路共用同一节点，单个上游偶尔慢时，并发可以减少等待。节点本身故障时，三路都可能失败。一次查询可能被三家服务商看到。国内站点也可能拿到较远的 CDN 地址，影响访问速度。
+「⚡ DNS」排在策略组首位，默认复用「♻️ 自动测速」。也可以单独手选节点，不影响「全局代理」和应用组。网页测速无法确认 DNS 延迟和 UDP 可用性。三路共用一个节点，它故障时三路可能同时失败。DoQ 和 DoH3 均需支持 UDP 并允许 QUIC，检查所选节点及订阅的 `block-quic`。在设备上分别确认各协议出口。
 
 ### 节点解析
 
-模板没有为 ENET 节点指定专用 DNS。若订阅或设备没有其他映射，节点域名沿用默认解析。首次启动或缓存过期时，如果「⚡ DNS」选中的节点自身需要先通过这个组解析，就可能出现循环依赖。此时即使三家上游都正常，节点测速也可能一起失败。
+公共模板的 `[Remote Proxy]` 留空。注释示例包含 `server-dns="https://223.5.5.5/dns-query,https://223.6.6.6/dns-query"` 和 `block-quic=false`。导入主配置不会把这些设置自动写进已有订阅。节点地址为域名时，可在设备的订阅设置中单独指定上面的节点 DNS。这样建立代理前就能解析节点地址。若未设置且没有其他覆盖，节点使用默认双 DoH。
 
-ENET 订阅主机使用默认 DNS。进入 Loon 分流的下载请求按精确的 `DOMAIN` 规则直连，同一主机的其他连接也会直连。直连只决定连接出口。若订阅主机需要由 Loon 解析，且「⚡ DNS」没有可用出口，下载仍可能失败。模板不包含订阅链接，需在 App 中保留或添加订阅。
+`server-dns` 只解析节点服务器名。订阅下发的 `[Host]` 优先于主配置中的映射，映射又优先于节点 DNS。若节点地址匹配了境外映射，仍要检查启动时是否依赖代理。排查时可在「⚡ DNS」手选使用固定 IP 的可用节点。[节点 DNS 和映射优先级](https://nsloon.app/docs/Node/subscription/)
 
-排查时可在「⚡ DNS」手选使用固定 IP 的可用节点，或在本机为节点配置独立、可直连的 `server-dns`。该选项仅用于节点服务器名。订阅下发的 `[Host]` 优先于主配置的 `[Host]`，两者都优先于 `server-dns`。[节点 DNS 和映射优先级](https://nsloon.app/docs/Node/subscription/)
+ENET 订阅主机沿用默认解析，进入 Loon 分流的连接按精确 `DOMAIN` 规则直连。同一主机的其他连接也会直连。服务商更换下载主机后，同步更新 `[Rule]` 和离线检查里的 `LOON_ENET_SUB`。勿提交包含真实订阅、节点或凭据的配置。
 
-服务商更换订阅主机后，同步更新 `[Rule]` 的精确直连规则和离线检查里的 `LOON_ENET_SUB`。保留原订阅时要单独检查本机已有的 DNS 设置。
+### 更新境外 DNS 插件
+
+[生成器](../scripts/generate_loon_dns.py)从 [loon.conf](loon.conf) 读取 19 份已启用的境外远程规则及本地明确交给代理组的域名。排除远程拦截、直连、国内哔哩哔哩规则以及 DNS 端点。输出只有 `[Host]`，无需脚本或证书。原始清单链接保存在[插件](plugins/DNS.plugin)头部，来源包括 [fmz200](https://github.com/fmz200/wool_scripts)、[blackmatrix7](https://github.com/blackmatrix7/ios_rule_script)、[ddgksf2013](https://github.com/ddgksf2013/Filter) 和 [ConnersHua](https://github.com/ConnersHua/RuleGo)。
+
+- 精确域名只匹配自身。后缀生成根域名和通配子域名，合并被父后缀覆盖的条目。品牌顶级域 `.youtube` 只生成 `*.youtube`。Apple 域名来自配套的 `Apple_Domain.list`。
+- 忽略关键词、应用标识、IP、ASN 和组合条件。这些规则仍参与业务分流。境外清单优先于末尾的国内清单，包含部分 `.cn` 域名。插件未命中或未加载时，普通查询会交给国内双 DoH。切换业务策略组不会重新生成映射。
+- [GitHub Actions](../.github/workflows/update-loon-dns.yml) 在 `master` 每天按北京时间 04:17 计划运行，也可手动触发。生成并通过离线检查和测试后，仅提交有变化的 `loon/plugins/DNS.plugin`。远程文件发布后，Loon 仍需成功更新插件；业务清单与插件可能短暂不同步。
+
+在仓库根目录手动刷新时，第一条命令会联网获取公开规则。
+
+```sh
+uv run --locked scripts/generate_loon_dns.py
+uv run --locked --offline scripts/check_configs.py
+uv run --locked --offline python -m unittest discover -s scripts/tests
+```
+
+下载失败、格式异常、映射与受保护域名冲突、映射数超出 5,000 至 15,000 或比上版减少超过 10% 时保留旧文件。检查报错来源、清单变更和域名覆盖后重新生成。若主动调整规则源数量，也要更新检查和测试中的来源预期。
 
 ## 隐私设置
 
 | 保护范围 | 配置行为和限制 |
 | --- | --- |
 | DNS | 接管进入 Loon 的 UDP 53，拒绝 TCP 53。853 端口只为指定的 AdGuard 域名和两个 IPv4 地址放行 UDP/QUIC，其他 853 连接仍拒绝。另拦截几个常用 HTTPDNS 域名。应用自带的 HTTPS 解析或自定义端口仍可能绕过这些限制。[通用配置](https://nsloon.app/docs/General/) |
-| 本地解析 | 仅局域网名称显式使用系统 DNS。运营商登录和银行域名仍使用真实 IP 并直连，解析沿用三路加密 DNS。若某个登录服务依赖运营商 DNS，可能无法登录。 |
+| 本地解析 | 仅局域网名称显式使用系统 DNS。运营商登录和银行域名仍使用真实 IP 并直连，解析沿用国内双 DoH。若某个登录服务依赖运营商 DNS，可能无法登录。 |
 | 代理解析 | IP 规则使用 [no-resolve](https://nsloon.app/docs/Rule/ip_rule/)，避免为匹配网段额外解析域名。代理节点代为解析目标域名时，其上游 DNS 由服务商决定。应用自带 DNS 和订阅下发的映射也可能改变实际结果。 |
 | WebRTC | `disable-stun` 禁止 UDP STUN，首条[协议规则](https://nsloon.app/docs/Rule/protocol_rule/)拒绝可识别的 STUN。节点不支持 UDP 时拒绝转发。这些限制也会影响国内应用，可能导致实时通话或 P2P 连接失败。浏览器仍可能暴露其他网络接口的地址。[WebRTC 地址处理标准](https://www.rfc-editor.org/rfc/rfc8828.html#section-3) |
 | 隧道和 IPv6 | 不显式绕过私网或 Apple 网段。私网按规则直连，`17.0.0.0/8` 交给 Apple 组。`ipv6-vif = always` 配合 `ip-mode = v4-only`，让进入隧道的 IPv6 连接被拒绝。系统未交给隧道的流量和 VPN 断开期间的流量不受文件保护。[Apple 路由说明](https://developer.apple.com/documentation/networkextension/routing-your-vpn-network-traffic) |
@@ -53,7 +69,7 @@ ENET 订阅主机使用默认 DNS。进入 Loon 分流的下载请求按精确�
 
 | 入口 | 初始选择 |
 | --- | --- |
-| ⚡ DNS | ♻️ 自动测速，也可手选一个节点。控制命中解析服务域名或 IP 规则的流量 |
+| ⚡ DNS | ♻️ 自动测速，也可手选一个节点。控制命中境外解析服务域名或 IP 规则的流量 |
 | 全局代理 | 🇸🇬 新加坡。可在 10 个地区组之间切换，选「♻️ 自动测速」或从全部节点中手选 |
 | 🤖 AI | 🇸🇬 新加坡。可独立切换到北美、日本、韩国、台湾，或跟随「全局代理」 |
 | Apple、GitHub、Google、TikTok、Twitch、X 等 | 默认跟随「全局代理」，各组均可单独切换 |
@@ -83,13 +99,13 @@ ENET 订阅主机使用默认 DNS。进入 Loon 分流的下载请求按精确�
 
 分别在 Wi-Fi、蜂窝网络以及切换网络后复查。以下外部测试会向测试方暴露连接地址和测试结果，不要公开含真实 IP 或订阅的截图。
 
-1. 分别检查 DNS 与连接策略。核对普通域名在未命中缓存时的解析时间、响应服务和出口，再对比上表的网站连接策略。DoH3 或 DoQ 连续超时时，在「⚡ DNS」手选支持 UDP 的节点复查。若所有节点都无法测速，先检查[节点解析](#节点解析)。更新订阅时分别核对订阅主机的默认 DNS 和直连规则。只有策略模拟结果时，无法确定实际请求经过的出口。
+1. 分别检查 DNS 与连接策略。缓存未命中时，核对 `www.baidu.com` 是否走直连双 DoH，`api.x.com` 和 `pbs.twimg.com` 是否命中境外 DNS，网站连接是否分别走 DIRECT 和 X。DoH3 或 DoQ 连续超时时，在「⚡ DNS」手选支持 UDP 的节点复查。若所有节点都无法测速，先检查[节点解析](#节点解析)。更新订阅时分别核对订阅主机的默认 DNS 和直连规则。只有策略模拟结果时，无法确定实际请求经过的出口。
 2. 用 [BrowserLeaks](https://browserleaks.com/ip) 对比网页出口、WebRTC 公网候选地址和 IPv6。若出现本机运营商分配的公网 IPv4 或 IPv6，暂停敏感访问。仅出现私网地址或没有候选地址都不足以证明其他流量安全。
-3. 用 [DNS Leak Test](https://www.dnsleaktest.com/) 的扩展测试查看[递归解析器](https://www.dnsleaktest.com/what-is-the-difference.html)。若代理访问出现本地运营商的解析器，检查查询回落、浏览器安全 DNS、订阅映射和应用内置 DNS。解析器的地区、数量或 IP 与代理不同，单凭这一点无法判断泄漏，也无法证明查询是否走了代理。
+3. 用 [DNS Leak Test](https://www.dnsleaktest.com/) 的扩展测试查看[递归解析器](https://www.dnsleaktest.com/what-is-the-difference.html)。未匹配插件的测试域名会使用国内双 DoH。若结果异常，检查插件更新、查询回落、浏览器安全 DNS、订阅映射和应用内置 DNS。解析器的地区、数量或 IP 与代理不同，单凭这一点无法判断泄漏，也无法证明查询是否走了代理。
 
 ## 可选插件
 
-主配置的 `[Plugin]` 预置了以下 10 个插件，默认全部停用。DNS 接管、STUN 拦截、国内直连和 AI 分流均可独立工作。只使用这些功能时，无需启用插件、安装证书或开启 MitM。
+主配置默认只启用[境外 DNS 插件](#更新境外-dns-插件)。以下 10 个可选插件默认全部停用。DNS 分流、STUN 拦截、国内直连和 AI 分流无需启用这些可选插件、安装证书或开启 MitM。
 
 先点「查看内容」核对来源和功能，确认信任后在 Loon 插件列表中按需启用。已有的插件无需重复导入。缺少某个插件时，可点对应的「导入 Loon」单独补充。如果没有跳转，复制「查看内容」的链接，粘贴到 Loon 的插件添加页面。[官方导入格式](https://nsloon.app/docs/Scheme/)
 
@@ -120,5 +136,5 @@ ENET 订阅主机使用默认 DNS。进入 Loon 分流的下载请求按精确�
 
 - 「全局代理」和「🤖 AI」的首选项、10 个地区组和「🌐 其他地区」的筛选范围。
 - 策略组选项及排列顺序、全部节点入口、自动测速参数、X 与全局代理分流、终极清单的默认出口。
-- 「⚡ DNS」的顺序和选项、三种加密 DNS 的地址与规则、ENET 订阅主机沿用默认 DNS 并精确直连、STUN 和端口拦截顺序、UDP 回落及 IP 规则。
-- 本地节点和订阅是否留空、预置插件是否齐全并默认停用、TikTok 插件的策略。
+- 「⚡ DNS」的顺序和选项、默认双 DoH 与境外三路解析、插件来源及域名覆盖、ENET 订阅主机沿用默认 DNS 并精确直连、STUN 和端口拦截顺序、UDP 回落及 IP 规则。
+- 本地节点和订阅是否留空、境外 DNS 插件是否启用、其余 10 个插件是否齐全并停用、TikTok 插件的策略。

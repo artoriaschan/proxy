@@ -1,0 +1,52 @@
+name: 更新 Loon DNS 插件
+
+on:
+  schedule:
+    - cron: "17 20 * * *" # 北京时间每天 04:17
+  workflow_dispatch:
+
+concurrency:
+  group: update-loon-dns
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+
+      - name: 生成 DNS 插件
+        run: uv run --locked scripts/generate_loon_dns.py
+
+      - name: 离线检查配置和运行回归测试
+        run: |
+          uv run --locked --offline scripts/check_configs.py
+          uv run --locked --offline python -m unittest discover -s scripts/tests
+
+      - name: 仅提交有变化的 DNS 插件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          plugin=loon/plugins/DNS.plugin
+          test -s "$plugin"
+          git add -- "$plugin"
+          if git diff --cached --quiet -- "$plugin"; then
+            echo "DNS 插件无变化，跳过提交。"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --only -m "更新 Loon DNS 插件" -- "$plugin"
+          git -c credential.helper='!gh auth git-credential' push origin HEAD:refs/heads/master

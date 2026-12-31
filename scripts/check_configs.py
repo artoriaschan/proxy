@@ -30,6 +30,19 @@ INI_LAN = [host.removeprefix("+.") for host in LAN] + ["*" + host[1:] for host i
 INI_SYSTEM = INI_LAN + LOGIN
 LOON_ENET_SUB = "www.5bx6h.net"
 CHECK_URL = "https://www.gstatic.com/generate_204"
+LOON_PLUGIN = "loon/plugins/DNS.plugin"
+LOON_PLUGIN_URL = f"https://raw.githubusercontent.com/artoriaschan/proxy/master/{LOON_PLUGIN}"
+LOON_FOREIGN_DNS = (
+    "https://dns.google/dns-query",
+    "quic://unfiltered.adguard-dns.com:853",
+    "h3://cloudflare-dns.com/dns-query",
+)
+LOON_SERVER = 'server:"' + ",".join(LOON_FOREIGN_DNS) + '"'
+LOON_DNS_HEADER = (
+    "#!name=境外 DNS",
+    "#!desc=匹配境外规则的域名并发使用 Google DoH、AdGuard DoQ 和 Cloudflare DoH3。",
+    "# 由 scripts/generate_loon_dns.py 生成。来源为 loon/loon.conf 本地代理域名和下列公开清单。",
+)
 HEALTH = {"url": CHECK_URL, "interval": 1800, "timeout": 3000, "lazy": True}
 
 
@@ -353,7 +366,8 @@ def check_loon_rules(file, sections):
 
 
 def check_loon_plugins(file, lines):
-    plugins = [[part.strip() for part in line.split(",")] for line in lines]
+    check(file, "境外 DNS 插件", lines[:1] == [f"{LOON_PLUGIN_URL},tag=境外 DNS,pin=false,enabled=true"])
+    plugins = [[part.strip() for part in line.split(",")] for line in lines[1:]]
     expected = [
         "BlockHTTPDNS",
         "SafeRedirect",
@@ -370,31 +384,113 @@ def check_loon_plugins(file, lines):
     check(file, "预置插件清单", sorted(names) == sorted(f"{name}.plugin" for name in expected))
     for url, *options in plugins:
         enabled = [opt for opt in options if re.match(r"enabled\s*=", opt, re.IGNORECASE)]
-        check(file, "预置插件默认停用", enabled == ["enabled=false"])
+        check(file, "可选插件默认停用", enabled == ["enabled=false"])
         if Path(url).name.startswith("TikTok-"):
             policies = [opt for opt in options if re.match(r"policy\s*=", opt, re.IGNORECASE)]
             check(file, "TikTok 插件策略", policies == ["policy=TikTok"])
 
 
+def loon_dns_sources(sections):
+    """只从模板的远程规则选取公开地址，排除拦截、直连和国内哔哩哔哩。"""
+    urls = []
+    for line in sections["Remote Rule"]:
+        url, *options = (part.strip() for part in line.split(","))
+        fields = entries(options)
+        if fields.get("enabled") != ["true"]:
+            continue
+        check("loon/loon.conf", "境外规则策略", len(fields.get("policy", [])) == 1)
+        if fields["policy"][0] in ("REJECT", "DIRECT", "哔哩哔哩"):
+            continue
+        check(
+            "loon/loon.conf",
+            "境外规则公开地址",
+            re.fullmatch(r"https://raw\.githubusercontent\.com/(?:[\w.-]+/){3,}[\w.-]+\.list", url, re.ASCII)
+            and "/../" not in url,
+        )
+        urls.append(url)
+    check("loon/loon.conf", "19 份境外规则", len(urls) == len({Path(url).name for url in urls}) == 19)
+    return urls
+
+
+def valid_domain(domain):
+    labels = domain.split(".")
+    return (
+        len(domain) <= 253
+        and len(labels) >= 2
+        and not labels[-1].isdigit()
+        and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in labels)
+    )
+
+
+def dns_plugin_header(urls):
+    return [*LOON_DNS_HEADER, *(f"# {url}" for url in urls), "", "[Host]"]
+
+
+def loon_local_domains(sections):
+    """分离本地代理域名和不能被插件覆盖的名称，包括解析服务自身。"""
+    exact, suffixes = set(), set()
+    protected = set(entries(sections["Host"]))
+    for rule in sections["Rule"]:
+        if not rule.startswith(("DOMAIN,", "DOMAIN-SUFFIX,")):
+            continue
+        kind, name, policy, *_ = (part.strip() for part in rule.split(","))
+        if policy in ("DIRECT", "REJECT", "⚡ DNS"):
+            protected.add(name)
+            if kind == "DOMAIN-SUFFIX":
+                protected.add("*." + name)
+        else:
+            (suffixes if kind == "DOMAIN-SUFFIX" else exact).add(name)
+    return exact, suffixes, protected
+
+
+def check_loon_dns_plugin(sections, text):
+    """只允许生成器的纯 Host 输出，保护本地解析、订阅和 DNS 上游。"""
+    lines = text.splitlines()
+    header = dns_plugin_header(loon_dns_sources(sections))
+    check(LOON_PLUGIN, "来源与插件头", lines[:len(header)] == header)
+    keys = set()
+    for line in lines[len(header):]:
+        key, _, value = line.partition(" = ")
+        domain = key.removeprefix("*.")
+        check(LOON_PLUGIN, "域名和三路上游", value == LOON_SERVER and (valid_domain(domain) or key == "*.youtube"))
+        check(LOON_PLUGIN, "映射唯一", key not in keys)
+        keys.add(key)
+
+    def covered(name):
+        parts = name.split(".")
+        return name in keys or any("*." + ".".join(parts[i:]) in keys for i in range(1, len(parts)))
+
+    local, zones, protected = loon_local_domains(sections)
+    check(LOON_PLUGIN, "本地代理域名", all(map(covered, local | zones)) and all(covered("*." + d) for d in zones))
+    check(LOON_PLUGIN, "上游、直连和拦截域名不走代理解析", not any(map(covered, protected)))
+    suffixes = tuple(name[1:] for name in protected if name.startswith("*."))
+    check(LOON_PLUGIN, "保留本地后缀", not any(key.endswith(suffixes) for key in keys))
+    check(LOON_PLUGIN, "境外域名覆盖", all(map(covered, ("api.x.com", "pbs.twimg.com", "github.com", "www.google.com"))))
+    domestic = ("www.baidu.com", "www.taobao.com", "www.qq.com", "www.jd.com", "render.amap.com")
+    check(LOON_PLUGIN, "国内解析", not any(map(covered, domestic)))
+    check(LOON_PLUGIN, "映射规模", 5000 <= len(keys) <= 15000)
+    return len(keys)
+
+
 def check_loon_dns(file, sections, general):
     check(
         file,
-        "默认并发查询 DoH、DoQ 和 DoH3",
-        general.get("doh-server") == ["https://dns.google/dns-query"]
-        and general.get("doq-server") == ["quic://unfiltered.adguard-dns.com:853"]
-        and general.get("doh3-server") == ["h3://cloudflare-dns.com/dns-query"]
-        and "dns-server" not in general,
+        "默认仅并发查询阿里和 DNSPod DoH",
+        general.get("doh-server") == [",".join(DOH)]
+        and not {"dns-server", "doq-server", "doh3-server"}.intersection(general),
     )
     check(file, "UDP DNS 接管", general.get("hijack-dns") == ["*:53"])
     check(file, "真实 IP 例外", sorted(csv(general, "real-ip")) == sorted(INI_SYSTEM))
 
     expected = {
+        "dns.alidns.com": ['"223.5.5.5,223.6.6.6",use-in-proxy=true'],
+        "doh.pub": [f"server:{DOH[0]}"],
         "dns.google": ['"8.8.8.8,8.8.4.4",use-in-proxy=true'],
         "unfiltered.adguard-dns.com": ['"94.140.14.140,94.140.14.141",use-in-proxy=true'],
         "cloudflare-dns.com": ['"1.1.1.1,1.0.0.1",use-in-proxy=true'],
         **{key: ["server:system"] for key in INI_LAN},
     }
-    check(file, "仅固定加密 DNS 初始地址和局域网解析", entries(sections["Host"]) == expected)
+    check(file, "加密 DNS 初始解析和局域网解析", entries(sections["Host"]) == expected)
 
     # 仅允许指定的 DoQ 端点使用 UDP 853，例外必须先于通用拒绝规则。
     rules = sections["Rule"]
@@ -408,6 +504,10 @@ def check_loon_dns(file, sections, general):
     ]
     check(file, "STUN、DNS 拦截和 DoQ 例外顺序", rules[: len(guards)] == guards)
     routes = [
+        "DOMAIN,dns.alidns.com,DIRECT",
+        "DOMAIN,doh.pub,DIRECT",
+        "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+        "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
         "DOMAIN,dns.google,⚡ DNS",
         "DOMAIN,cloudflare-dns.com,⚡ DNS",
         "IP-CIDR,8.8.8.8/32,⚡ DNS,no-resolve",
@@ -449,6 +549,7 @@ def check_loon(file, text):
     check_loon_groups(file, sections)
     check_loon_plugins(file, sections["Plugin"])
     check_loon_rules(file, sections)
+    check_loon_dns_plugin(sections, (ROOT / LOON_PLUGIN).read_text(encoding="utf-8"))
 
 
 def check_shadowrocket(file, text):

@@ -43,16 +43,20 @@ class ConfigTests(unittest.TestCase):
             (dns, dns.replace(",全部节点", "")),
             ("dns.google = ", "missing.example = "),
             ("IP-CIDR,8.8.4.4/32,⚡ DNS", "IP-CIDR,8.8.4.4/32,DIRECT"),
-            ("unfiltered.adguard-dns.com:853", "unfiltered.adguard-dns.com:784"),
+            ("DOMAIN,doh.pub,DIRECT", "DOMAIN,doh.pub,⚡ DNS"),
+            ("IP-CIDR,223.6.6.6/32,DIRECT", "IP-CIDR,223.6.6.6/32,⚡ DNS"),
+            ("doh.pub = server:", "example.org = server:"),
+            ("223.5.5.5,223.6.6.6", "223.5.5.5"),
+            ("[General]", "[General]\ndoq-server = quic://unfiltered.adguard-dns.com:853"),
+            ("[General]", "[General]\ndoh3-server = h3://cloudflare-dns.com/dns-query"),
             (doq_domain, reject),
             (doq_ip, doq_ip.replace("/31", "/24")),
             (reject, ""),
             ("\n[Host]\n", f"\n[Host]\n*.cn = server:{checks.DOH[0]}\n"),
             ("[General]", "[General]\ndns-server = system"),
         ]
-        for key in ("doh-server", "doq-server", "doh3-server"):
-            line = next(line for line in sections["General"] if line.startswith(key + " ="))
-            changes.extend([(line, ""), (line, f"{line}\n{line}")])
+        line = "doh-server = " + ",".join(checks.DOH)
+        changes.extend([(line, ""), (line, f"{line}\n{line}"), (line, f"{line},https://dns.google/dns-query")])
         for old, new in changes:
             with self.subTest(rule=old), self.assertRaises(SystemExit):
                 checks.check_loon(name, text.replace(old, new, 1))
@@ -83,8 +87,13 @@ class ConfigTests(unittest.TestCase):
         checks.check_loon_plugins(name, plugins)
         with self.assertRaises(SystemExit):
             checks.check_loon_plugins(name, [*plugins, "https://example.invalid/extra.plugin,enabled=false"])
-        with self.assertRaises(SystemExit):
-            checks.check_loon_plugins(name, [plugins[0].replace("enabled=false", "enabled=true"), *plugins[1:]])
+        for change in (
+            plugins[1:],
+            [plugins[0].replace("enabled=true", "enabled=false"), *plugins[1:]],
+            [plugins[0], plugins[1].replace("enabled=false", "enabled=true"), *plugins[2:]],
+        ):
+            with self.assertRaises(SystemExit):
+                checks.check_loon_plugins(name, change)
 
     def test_bad_yaml_does_not_print_input(self):
         with TemporaryDirectory() as folder:
