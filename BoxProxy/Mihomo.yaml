@@ -160,6 +160,8 @@ dns:
     '+.github.com,+.githubcopilot.com,+.githubusercontent.com': *ForeignDNS
     '+.google.com,+.googleapis.com,+.gstatic.com,+.youtube.com': *ForeignDNS
     '+.x.com,+.twitter.com,+.twimg.com': *ForeignDNS
+    'rule-set:E-hentai_域': *ForeignDNS
+    'rule-set:E-hentai_核心域': *ForeignDNS
     'rule-set:境外DNS': *ForeignDNS
     "RULE-SET:CN_域": *DirectDoH
     "RULE-SET:GoogleFCM_域": *DirectDoH
@@ -391,6 +393,15 @@ rule-providers:
     <<: *Domain
     path: ./rules/boxproxy/E-hentai_域.mrs
     url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo-lite/geosite/ehentai.mrs"
+  # 远程清单尚未加载时，主站和图片域名仍使用相同的解析与分流策略。
+  E-hentai_核心域:
+    type: inline
+    behavior: domain
+    payload:
+      - '+.e-hentai.org'
+      - '+.exhentai.org'
+      - '+.ehgt.org'
+      - '+.hath.network'
   Emby_域:
     <<: *Domain
     path: ./rules/boxproxy/Emby_域.mrs
@@ -534,6 +545,10 @@ rules:
   - RULE-SET,CN_域,🎯 本地直连
   - RULE-SET,CN_IP,🎯 本地直连,no-resolve
 
+  # 优先匹配 E-hentai 域名，避免已有的目标 IP 先命中 Twitter 等应用的 IP 规则。
+  - RULE-SET,E-hentai_域,📚 E-hentai
+  - RULE-SET,E-hentai_核心域,📚 E-hentai
+
   # 应用分流。GoogleFCM 和 YouTube 在 Google 前，GitHub 在 Microsoft 前。
   - PROCESS-NAME,com.openai.chatgpt,🤖 AI
   - RULE-SET,AI_域,🤖 AI
@@ -559,7 +574,6 @@ rules:
   - RULE-SET,GitHub_域,🐱 GitHub
   - RULE-SET,Microsoft_域,🪟 Microsoft
   - RULE-SET,Pixiv_域,🎨 Pixiv
-  - RULE-SET,E-hentai_域,📚 E-hentai
   - RULE-SET,Emby_域,📺 Emby
   - RULE-SET,PayPal_域,💰 PayPal
 

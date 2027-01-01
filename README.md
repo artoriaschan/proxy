@@ -45,7 +45,7 @@
 
 ### 境外 DNS 和隐私保护
 
-[境外 DNS 插件](loon/plugins/DNS.plugin)和各端配置使用同一批域名，只决定本机解析服务。目标连接仍由分流规则选线。节点代为解析、应用自带解析、客户端覆写和未进入隧道的流量可能产生不同结果。
+[境外 DNS 插件](loon/plugins/DNS.plugin)和各端配置共用基础域名清单，BoxProxy 另为 E-hentai 指定境外 DNS。解析策略只决定本机解析服务。目标连接仍由分流规则选线。节点代为解析、应用自带解析、客户端覆写和未进入隧道的流量可能产生不同结果。
 
 | 客户端 | 命中境外清单时 | DNS 和 UDP 限制 |
 | --- | --- | --- |
@@ -57,7 +57,7 @@
 
 Loon、Clash 手机、Quantumult X 和 Shadowrocket 的「⚡ DNS」默认选择「♻️ 自动测速」。Quantumult X 和 Shadowrocket 的该组只控制进入分流规则的上游连接。使用 DoQ 和 DoH3 需要节点支持 UDP 和 QUIC，网页测速无法确认这些能力。各端都拦截常见 HTTPDNS 主机。
 
-两份 YAML 的节点筛选和测速均排除内置直连、拒绝出口。Clash 手机也排除内部 DNS 出站，BoxProxy 沿用原有出站。为避免首次下载规则依赖尚未加载的节点，资源主机 `raw.githubusercontent.com` 使用国内双 DoH 引导解析，普通 GitHub 连接仍按各自的应用规则分流。两份 YAML 都内置常用 AI、Google、GitHub 和 X 域名的三路解析，首次下载远程域名集失败且没有缓存时，其余域名使用默认解析。上线新配置前，先确认 `master` 上的 `rules/foreign-dns.yaml` 可下载。Quantumult X 和 Shadowrocket 的映射写在主配置里，更新远程分流列表不会自动替换这些映射。
+两份 YAML 的节点筛选和测速均排除内置直连、拒绝出口。Clash 手机也排除内部 DNS 出站，BoxProxy 沿用原有出站。为避免首次下载规则依赖尚未加载的节点，资源主机 `raw.githubusercontent.com` 使用国内双 DoH 引导解析，普通 GitHub 连接仍按各自的应用规则分流。两份 YAML 都内置常用 AI、Google、GitHub 和 X 域名的三路解析，BoxProxy 还内置 E-hentai 主站和图片域名。首次下载远程域名集失败且没有缓存时，其余域名使用默认解析。上线新配置前，先确认 `master` 上的 `rules/foreign-dns.yaml` 可下载。Quantumult X 和 Shadowrocket 的映射写在主配置里，更新远程分流列表不会自动替换这些映射。
 
 ### 五份配置的 STUN 规则
 
@@ -73,12 +73,13 @@ Clash 手机与 BoxProxy 都沿用 Clash Verge 的 9 条 STUN 真实 IP 例外�
 
 ## BoxProxy 的使用方式
 
-BoxProxy 包含 51 个策略组、71 条规则和 39 个规则集。默认停用节点订阅。可直接添加本地节点，或在本机副本中将 `# proxy-providers:` 至 `#       timeout: 3000` 逐行去掉开头的 `# `，保留缩进并替换订阅链接。空节点组会拒绝连接。「📦 规则订阅」控制远程规则和已启用的节点订阅下载，默认使用「🎯 本地直连」，可切换到「🚀 总模式」。远程资源每天更新。
+BoxProxy 包含 51 个策略组、72 条规则和 40 个规则集。默认停用节点订阅。可直接添加本地节点，或在本机副本中将 `# proxy-providers:` 至 `#       timeout: 3000` 逐行去掉开头的 `# `，保留缩进并替换订阅链接。空节点组会拒绝连接。「📦 规则订阅」控制远程规则和已启用的节点订阅下载，默认使用「🎯 本地直连」，可切换到「🚀 总模式」。远程资源每天更新。
 
 - **选线**　「🚀 总模式」默认使用「👆 手动选择」。「🤖 AI」「🐟 漏网之鱼」和「🔗 DNS连接」默认跟随「🚀 总模式」，各自可单独切换。香港、台湾、日本、狮城、美国和其他节点六个地区组可选自动测速、故障转移、轮询或单个节点。地区自动测速按需每 30 分钟检查一次，超时 3 秒，切换容差 50 毫秒。
 - **应用分流**　保留内联名单、广告拦截、私网和日本网站规则。国内域名和 IP 先于 AI、Google、GitHub 等应用规则匹配。YouTube、GoogleFCM、Pixiv、Emby 等使用各自的策略组。未匹配流量交给「🐟 漏网之鱼」。
+- **E-hentai**　国内直连规则之后，先匹配 `E-hentai_域` 和 `E-hentai_核心域`，再检查 Twitter 等应用的 IP 规则。两个集合的连接都走「📚 E-hentai」，解析经「🔗 DNS连接」使用境外 DNS。即使远程集合尚未加载，内置清单仍覆盖 `e-hentai.org`、`exhentai.org`、`ehgt.org`、`hath.network` 及其子域名。
 - **DNS 分流**　常用境外服务和 `境外DNS` 规则集的解析优先于 `CN_域` 和 `GoogleFCM_域`。局域网、登录与银行、[Wi-Fi 认证检测](#wi-fi-认证检测)、广告拦截和资源下载主机的解析策略更优先。其余查询和节点域名使用直连双 DoH。`CN_域`、`GoogleFCM_域`、`Fake-IP-Filter` 仍跳过 Fake IP。DNS 选择不改变应用的分流顺序。
-- **检查**　导入后先确认「🚀 总模式」和「🔗 DNS连接」选中了可用出口，再检查「📦 规则订阅」能否更新。只有进入内核的流量受这些规则约束。
+- **检查**　导入后先确认「🚀 总模式」和「🔗 DNS连接」选中了可用出口，再检查「📦 规则订阅」能否更新。查看连接记录，确认两个主站走「📚 E-hentai」，`x.com` 仍走「🐦 Twitter(X)」。只有进入内核的流量受这些规则约束。若连接只有 IP 且无法嗅探到域名，域名规则不会命中。
 
 ## BoxProxy 的 WebRTC 防护
 
@@ -130,7 +131,7 @@ uv run --locked --offline python -m unittest discover -s scripts/tests
 
 - Mihomo 采用 [domain 格式](https://wiki.metacubex.one/config/rule-providers/content/#domain)。只覆盖根域时保留精确名称，根域和子域同时覆盖时合并为 `+.example.com`，单独的通配子域使用 `.example.com`。
 - Quantumult X 的 `[dns]` 和 Shadowrocket 的 `[Host]` 中，`BEGIN GENERATED FOREIGN DNS` 与 `END GENERATED FOREIGN DNS` 之间归脚本维护。Wi-Fi 认证映射保留在标记前，其他自定义内容也请写在标记外。缺少标记、内容异常或生成期间文件被修改会中止更新。写入失败时仅回滚本次写入且未被他人修改的内容。域名来源和数量保护见 [Loon 生成说明](loon/README.md#更新境外-dns-插件)。
-- 改动共同设置时，同步修改主配置和离线检查。检查会比对 Loon、Clash 手机、Quantumult X 和 Shadowrocket 的本地规则、地区筛选、首选出口与测速，核对五份配置的 Wi-Fi 认证等解析例外、生成结果、STUN 规则和 WebRTC 选项，另查 Snell、BoxProxy 的日本分流、Quantumult X 地区重写、Shadowrocket 的域名遮蔽和敏感脚本状态。检查不访问订阅或修改文件。
+- 改动共同设置时，同步修改主配置和离线检查。检查会比对 Loon、Clash 手机、Quantumult X 和 Shadowrocket 的本地规则、地区筛选、首选出口与测速，核对五份配置的 Wi-Fi 认证等解析例外、生成结果、STUN 规则和 WebRTC 选项，另查 Snell、BoxProxy 的日本网站分流及 E-hentai 域名优先级与解析策略、Quantumult X 地区重写、Shadowrocket 的域名遮蔽和敏感脚本状态。检查不访问订阅或修改文件。
 - 导入设备后，检查局域网、Wi-Fi 认证、运营商和银行登录，查看 GitHub、AI、Apple、TikTok、DMM 和未匹配目标的策略链。检查 DNS 查询与 STUN 命中记录，并分别在 Wi-Fi 和蜂窝网络验证通话。离线测试无法验证系统接管、节点质量、订阅可用性或设备实际出口。
 
 使用 `uv add` 和 `uv remove` 增删依赖。手动修改依赖后，运行 `uv lock` 更新锁文件，再用 `uv lock --check` 确认配置与锁文件一致。

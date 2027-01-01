@@ -107,6 +107,43 @@ class AlignmentTests(unittest.TestCase):
             with self.subTest(case=case), self.assertRaises(SystemExit):
                 checks.check_yaml_alignment(name, cfg)
 
+    def test_boxproxy_ehentai(self):
+        name = checks.BOXPROXY
+        source = yaml.safe_load((checks.ROOT / name).read_text(encoding="utf-8"))
+        checks.check_yaml_alignment(name, source)
+        checks.check_yaml_dns(name, source["dns"])
+        for provider in ("E-hentai_域", "E-hentai_核心域"):
+            for case in ("after_twitter", "wrong_group", "duplicate", "dns_missing", "dns_direct", "dns_late"):
+                cfg = deepcopy(source)
+                rules = cfg["rules"]
+                route = f"RULE-SET,{provider},📚 E-hentai"
+                key = f"rule-set:{provider}"
+                policy = cfg["dns"]["nameserver-policy"]
+                if case == "after_twitter":
+                    rules.remove(route)
+                    rules.insert(rules.index("RULE-SET,Twitter_IP,🐦 Twitter(X),no-resolve") + 1, route)
+                elif case == "wrong_group":
+                    rules[rules.index(route)] = f"RULE-SET,{provider},🐦 Twitter(X)"
+                elif case == "duplicate":
+                    rules.insert(-1, route)
+                elif case == "dns_missing":
+                    policy.pop(key)
+                elif case == "dns_direct":
+                    policy[key] = checks.DOH
+                else:
+                    policy[key] = policy.pop(key)
+                with self.subTest(provider=provider, case=case), self.assertRaises(SystemExit):
+                    if case.startswith("dns_"):
+                        checks.check_yaml_dns(name, cfg["dns"])
+                    else:
+                        checks.check_yaml_alignment(name, cfg)
+
+        for domain in ("+.e-hentai.org", "+.exhentai.org", "+.ehgt.org", "+.hath.network"):
+            cfg = deepcopy(source)
+            cfg["rule-providers"]["E-hentai_核心域"]["payload"].remove(domain)
+            with self.subTest(domain=domain), self.assertRaises(SystemExit):
+                checks.check_yaml_alignment(name, cfg)
+
     def test_boxproxy_resolution(self):
         name = checks.BOXPROXY
         source = yaml.safe_load((checks.ROOT / name).read_text(encoding="utf-8"))["dns"]

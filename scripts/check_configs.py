@@ -75,6 +75,7 @@ LOON_DNS_HEADER = (
 )
 BOXPROXY = "BoxProxy/Mihomo.yaml"
 BOX_DNS = "🔗 DNS连接"
+BOX_EHENTAI = ("E-hentai_域", "E-hentai_核心域")
 AUTO = "♻️ 自动测速"
 FINAL = "🕹️ 终极清单"
 DEFAULTS = {
@@ -303,6 +304,8 @@ def check_yaml_dns(file, dns):
     )
     if file == BOXPROXY:
         check(file, "广告域名 DNS 拦截", policy.get("RULE-SET:No-ads-all_域") == ["rcode://success"])
+        for name in BOX_EHENTAI:
+            check(file, f"{name} 境外解析", policy.get(f"rule-set:{name}") == foreign)
         for name in ("CN_域", "GoogleFCM_域"):
             check(file, f"{name} 默认解析", policy.get(f"RULE-SET:{name}") == DOH)
         check_order(
@@ -310,6 +313,7 @@ def check_yaml_dns(file, dns):
             list(policy),
             [
                 "RULE-SET:No-ads-all_域",
+                *(f"rule-set:{name}" for name in BOX_EHENTAI),
                 "rule-set:境外DNS",
                 "RULE-SET:CN_域",
                 "RULE-SET:GoogleFCM_域",
@@ -430,6 +434,34 @@ def check_boxproxy_routes(file, cfg, groups, rules):
         *(rule.replace("⚡ DNS", BOX_DNS) for rule in template[:end]),
     ]
     check(file, "WebRTC 之后的 DNS、HTTPDNS 和登录规则", rules[: len(guards)] == guards)
+
+    remote, core = (cfg["rule-providers"][name] for name in BOX_EHENTAI)
+    check(
+        file,
+        "E-hentai 远程域名集",
+        remote.get("behavior") == "domain" and remote.get("url", "").endswith("/geosite/ehentai.mrs"),
+    )
+    check(
+        file,
+        "E-hentai 核心域名",
+        core.get("type") == "inline"
+        and core.get("behavior") == "domain"
+        and set(core.get("payload", [])) == {"+.e-hentai.org", "+.exhentai.org", "+.ehgt.org", "+.hath.network"},
+    )
+    ehentai = [f"RULE-SET,{name},📚 E-hentai" for name in BOX_EHENTAI]
+    check(file, "E-hentai 分流目标", [r for r in rules if r.startswith("RULE-SET,E-hentai_")] == ehentai)
+    check_order(
+        file,
+        rules,
+        [
+            "RULE-SET,CN_IP,🎯 本地直连,no-resolve",
+            *ehentai,
+            "RULE-SET,AI_IP,🤖 AI,no-resolve",
+            "RULE-SET,Twitter_域,🐦 Twitter(X)",
+            "RULE-SET,Twitter_IP,🐦 Twitter(X),no-resolve",
+        ],
+        "E-hentai 与应用 IP 分流顺序",
+    )
 
 
 def check_yaml_alignment(file, cfg):
