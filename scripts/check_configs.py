@@ -645,6 +645,17 @@ def csv(settings, key):
     return [item.strip() for value in settings.get(key, []) for item in value.split(",")]
 
 
+def check_discovery_bypass(file, general, key, conflicts):
+    """Loon 和 Quantumult X 只让 SSDP 组播和 IPv4 有限广播绕过隧道。"""
+    check(
+        file,
+        "局域网发现的隧道例外",
+        len(general.get(key, [])) == 1
+        and sorted(csv(general, key)) == ["239.255.255.250/32", "255.255.255.255/32"]
+        and not conflicts.intersection(general),
+    )
+
+
 def check_generated_dns(file, text):
     keys = dns_outputs.host_keys((ROOT / LOON_PLUGIN).read_text(encoding="utf-8"))
     try:
@@ -778,12 +789,11 @@ def check_quantumult(file, text):
     )
     check(file, "占位 IP 例外", sorted(csv(general, "dns_exclusion_list")) == sorted(INI_REAL_IP))
     check(file, "系统解析例外", sorted(dns["server"]) == sorted(f"/{host}/system" for host in INI_LAN))
+    check_discovery_bypass(file, general, "excluded_routes", {"included_routes", "reflected_routes"})
     check(
         file,
-        "隧道和 UDP",
-        "excluded_routes" not in general
-        and general.get("fallback_udp_policy") == ["reject"]
-        and "udp_whitelist" not in general,
+        "UDP 兜底和白名单",
+        general.get("fallback_udp_policy") == ["reject"] and "udp_whitelist" not in general,
     )
     check(file, "UDP 丢弃列表只保留 853", general.get("udp_drop_list") == ["853"])
     check(file, "节点留空", not sections["server_local"] and not sections["server_remote"])
@@ -1077,7 +1087,7 @@ def check_loon(file, text):
         and "disable-udp-ports" not in general
         and general.get("udp-fallback-mode") == ["REJECT"],
     )
-    check(file, "隧道例外", "bypass-tun" not in general and "skip-proxy" not in general)
+    check_discovery_bypass(file, general, "bypass-tun", {"include-tun", "skip-proxy"})
     check(file, "节点测速", general.get("proxy-test-url") == [CHECK_URL] and general.get("test-timeout") == ["3"])
     check_loon_dns(file, sections, general)
     check(file, "本地节点和订阅应留空", not sections.get("Proxy") and not sections.get("Remote Proxy"))

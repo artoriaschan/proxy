@@ -9,6 +9,12 @@
 - 本地规则指定订阅主机、登录和银行域名直连，GitHub 关键词走 GitHub，`17.0.0.0/8` 走 Apple。远程清单每天更新，依次处理追踪和广告、AI、应用、流媒体、公共代理、微信、国内域名及国内 IPv4。国内 IP 清单采用 Quantumult X 格式，没有 Loon 的 `no-resolve` 标记。
 - [AI 合集](https://github.com/fmz200/wool_scripts/blob/main/Loon/rule/AI.list)、流媒体、公共代理和国内域名清单经 [资源解析器](https://github.com/KOP-XIAO/QuantumultX/blob/master/Scripts/resource-parser.js)转换，策略由 `force-policy` 指定。解析器会跳过无法转换的组合规则，配置用两条本地通配符补充常见的 OpenAI 主机。更新失败时先检查解析器，再检查对应的远程资源。
 
+## 局域网发现
+
+`[general]` 的 [`excluded_routes`](https://github.com/crossutility/Quantumult-X/blob/master/sample.conf#L22-L26) 只列出 SSDP 组播地址 `239.255.255.250/32` 和 IPv4 有限广播地址 `255.255.255.255/32`。所有 App 发往这两个地址的流量由系统处理。私网单播仍按规则直连，Apple 网段仍由 Apple 组处理。
+
+更新配置后，关闭再开启 Quantumult X 隧道使路由生效。在同一局域网内重试微信聊天记录迁移，分别确认手机和电脑能发现对方、建立连接并完成传输。离线检查只验证配置范围，无法确认设备间的实际连通性。
+
 ## DNS 与隐私
 
 默认同时使用阿里和 DNSPod 的 DoH。仅局域网名称显式使用系统 DNS。运营商登录和银行域名保留真实 IP，配置中不指定系统解析。

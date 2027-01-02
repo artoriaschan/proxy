@@ -70,7 +70,8 @@ uv run --locked --offline python -m unittest discover -s scripts/tests
 | 本地解析 | 仅局域网名称显式使用系统 DNS。运营商登录和银行域名仍使用真实 IP 并直连，解析沿用国内双 DoH。若某个登录服务依赖运营商 DNS，可能无法登录。 |
 | 代理解析 | IP 规则使用 [no-resolve](https://nsloon.app/docs/Rule/ip_rule/)，避免为匹配网段额外解析域名。代理节点代为解析目标域名时，其上游 DNS 由服务商决定。应用自带 DNS 和订阅下发的映射也可能改变实际结果。 |
 | WebRTC | `disable-stun = false` 关闭全局 STUN 拦截。`[Rule]` 将精确主机 `stun.l.google.com` 交给「🛑 WebRTC」。另用三条 [AND 规则](https://nsloon.app/docs/Rule/logic_rule/)匹配目的端口 3478、5349、19302 且[协议](https://nsloon.app/docs/Rule/protocol_rule/)为 UDP、STUN 或 QUIC 的连接，交给同一组。节点不支持 UDP 时仍拒绝转发。通话和 P2P 可能受影响，其他地址或端口的 STUN 仍可能暴露公网地址。[WebRTC 地址处理标准](https://www.rfc-editor.org/rfc/rfc8828.html#section-3) |
-| 隧道和 IPv6 | 不显式绕过私网或 Apple 网段。私网按规则直连，`17.0.0.0/8` 交给 Apple 组。`ipv6-vif = always` 配合 `ip-mode = v4-only`，让进入隧道的 IPv6 连接被拒绝。系统未交给隧道的流量和 VPN 断开期间的流量不受文件保护。[Apple 路由说明](https://developer.apple.com/documentation/networkextension/routing-your-vpn-network-traffic) |
+| 局域网发现 | [`bypass-tun`](https://nsloon.app/docs/General/) 仅列出 SSDP 组播地址 `239.255.255.250/32` 和 IPv4 有限广播地址 `255.255.255.255/32`。发往这两个地址的流量由系统处理，适用于所有 App 和端口。私网单播仍按规则直连。 |
+| 隧道和 IPv6 | `17.0.0.0/8` 交给 Apple 组。`ipv6-vif = always` 配合 `ip-mode = v4-only`，让进入隧道的 IPv6 连接被拒绝。系统未交给隧道的流量和 VPN 断开期间的流量不受文件保护。[Apple 路由说明](https://developer.apple.com/documentation/networkextension/routing-your-vpn-network-traffic) |
 
 ## 选线和分流
 
@@ -104,6 +105,8 @@ uv run --locked --offline python -m unittest discover -s scripts/tests
 | `api.bilibili.com`、`www.bilibili.tv` | 分别为哔哩哔哩、港台番剧 |
 
 ## 在 iPhone 上验证
+
+验证局域网发现时，将 iPhone 和电脑连入同一局域网，确认微信有本地网络权限。保持 Loon 开启，尝试将聊天记录导入电脑，分别确认能发现设备、建立连接并完成传输。绕过 TUN 的流量通常不会出现在 Loon 请求记录里，需以实际操作结果为准。
 
 分别在 Wi-Fi、蜂窝网络以及切换网络后复查。以下外部测试会向测试方暴露连接地址和测试结果，不要公开含真实 IP 或订阅的截图。
 
@@ -147,6 +150,7 @@ uv run --locked --offline python -m unittest discover -s scripts/tests
 首次使用时按[修改与验证](../README.md#修改与验证)运行 `uv sync --locked`，然后在仓库根目录运行 `uv run --locked --offline scripts/check_configs.py`。脚本检查以下内容，不会下载远程资源、读取 App 设置或验证实际出口。
 
 - 「全局代理」和「🤖 AI」的首选项、10 个地区组和「🌐 其他地区」的筛选范围。
+- 局域网发现只绕过上述两个单独地址，不额外设置 `include-tun` 或 `skip-proxy`。
 - 策略组选项及排列顺序、全部节点入口、自动测速参数、X 与全局代理分流、终极清单的默认出口。
 - 「⚡ DNS」的顺序和选项、默认双 DoH 与境外三路解析、插件来源及域名覆盖、ENET 订阅主机沿用默认 DNS 并精确直连、Wi-Fi 认证域名的解析和真实 IP 例外、「🛑 WebRTC」选项与主机及端口规则、DNS 拦截顺序、UDP 回落及 IP 规则。
 - 本地节点和订阅是否留空、11 个插件是否齐全且均为 `pin=false,enabled=true`、TikTok 插件的策略。

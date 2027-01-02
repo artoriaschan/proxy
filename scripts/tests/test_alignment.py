@@ -281,6 +281,27 @@ class AlignmentTests(unittest.TestCase):
                 with self.subTest(name=name, case=case), self.assertRaises(SystemExit):
                     checks.check_yaml_dns(name, dns)
 
+    def test_discovery_bypass(self):
+        for name, validate, key, conflicts in (
+            ("loon/loon.conf", checks.check_loon, "bypass-tun", ("include-tun", "skip-proxy")),
+            (dns_outputs.QUANTUMULT, checks.check_quantumult, "excluded_routes", ("included_routes", "reflected_routes")),
+        ):
+            source = (checks.ROOT / name).read_text(encoding="utf-8")
+            (setting,) = [line for line in source.splitlines() if line.partition("=")[0].strip() == key]
+            reversed_routes = f"{key} = 255.255.255.255/32, 239.255.255.250/32"
+            validate(name, source.replace(setting, reversed_routes, 1))
+            for replacement in (
+                "",
+                f"{key}=239.255.255.250/32",
+                setting.replace("239.255.255.250/32", "239.255.255.0/24"),
+                f"{setting},192.168.0.0/16",
+                f"{setting},239.255.255.250/32",
+                setting.replace(",", f"\n{key}="),
+                *(f"{setting}\n{other}=239.255.255.250/32" for other in conflicts),
+            ):
+                with self.subTest(name=name, replacement=replacement), self.assertRaisesRegex(SystemExit, "隧道例外"):
+                    validate(name, source.replace(setting, replacement, 1))
+
     def test_quantumult_udp_drop_list_only_853(self):
         name = dns_outputs.QUANTUMULT
         source = (checks.ROOT / name).read_text(encoding="utf-8")
